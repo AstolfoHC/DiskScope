@@ -1,0 +1,16 @@
+#!/usr/bin/make -f
+export CARGO_HOME = $(CURDIR)/debian/cargo
+
+%:
+	dh $@
+
+override_dh_auto_build:
+	cargo build --release --locked
+
+override_dh_auto_test:
+	cargo test --release --locked
+
+override_dh_auto_install:
+	install -Dm755 target/release/diskscope debian/diskscope/usr/bin/diskscope
+	install -Dm644 packaging/diskscope.1 debian/diskscope/usr/share/man/man1/diskscope.1
+	install -Dm644 README.md debian/diskscope/usr/share/doc/diskscope/README.md

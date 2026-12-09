@@ -1,0 +1,25 @@
+{
+  "json_format_version": [1, 0],
+  "smartctl": {"version": [7, 4], "exit_status": 8},
+  "device": {"name": "/dev/sda", "info_name": "/dev/sda", "type": "sat", "protocol": "ATA"},
+  "model_name": "Samsung SSD 860 EVO 500GB",
+  "serial_number": "S3Z1NB0K123456",
+  "firmware_version": "RVT04B6Q",
+  "user_capacity": {"blocks": 976773168, "bytes": 500107862016},
+  "smart_support": {"available": true, "enabled": true},
+  "smart_status": {"passed": false},
+  "ata_smart_attributes": {
+    "revision": 1,
+    "table": [
+      {"id": 5, "name": "Reallocated_Sector_Ct", "value": 1, "worst": 1, "thresh": 10, "when_failed": "now", "flags": {"prefailure": true}, "raw": {"value": 148, "string": "148"}},
+      {"id": 9, "name": "Power_On_Hours", "value": 70, "worst": 70, "thresh": 0, "when_failed": "", "flags": {"prefailure": false}, "raw": {"value": 25000, "string": "25000"}},
+      {"id": 194, "name": "Temperature_Celsius", "value": 48, "worst": 30, "thresh": 0, "when_failed": "", "flags": {"prefailure": false}, "raw": {"value": 52, "string": "52"}},
+      {"id": 197, "name": "Current_Pending_Sector", "value": 1, "worst": 1, "thresh": 0, "when_failed": "", "flags": {"prefailure": false}, "raw": {"value": 32, "string": "32"}},
+      {"id": 198, "name": "Offline_Uncorrectable", "value": 1, "worst": 1, "thresh": 0, "when_failed": "", "flags": {"prefailure": false}, "raw": {"value": 16, "string": "16"}}
+    ]
+  },
+  "power_on_time": {"hours": 25000},
+  "power_cycle_count": 1100,
+  "temperature": {"current": 52},
+  "ata_smart_error_log": {"summary": {"count": 47}}
+}

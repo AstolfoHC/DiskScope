@@ -1,0 +1,46 @@
+[package]
+name = "diskscope"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.80"
+description = "Terminal-first Linux disk health monitor (SMART, history, alerts, TUI)"
+license = "MIT"
+repository = "https://github.com/AstolfoHC/DiskScope"
+keywords = ["smart", "disk", "tui", "linux", "monitoring"]
+categories = ["command-line-utilities", "hardware-support"]
+
+[lib]
+name = "diskscope"
+path = "src/lib.rs"
+
+[[bin]]
+name = "diskscope"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = "1"
+base64 = "0.22"
+clap = { version = "4.5", features = ["derive"] }
+crossterm = "0.28"
+ratatui = "0.29"
+rusqlite = "0.32"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+toml = "0.8"
+
+[features]
+default = []
+# Compile SQLite from the bundled amalgamation (needs a C compiler).
+# Useful for fully static musl builds.
+bundled-sqlite = ["rusqlite/bundled"]
+
+[dev-dependencies]
+assert_cmd = "2"
+predicates = "3"
+tempfile = "3"
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true

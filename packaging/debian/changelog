@@ -1,0 +1,9 @@
+diskscope (0.1.0) unstable; urgency=low
+
+  * Initial release.
+  * Device detection through sysfs, udev and smartctl --scan.
+  * SATA/ATA and NVMe SMART parsing, basic SCSI/SAS counters.
+  * Contextual health analysis, SQLite history, alert engine.
+  * Scriptable CLI with JSON output and interactive TUI.
+
+ -- DiskScope contributors <diskscope@example.invalid>  Wed, 09 Dec 2026 12:00:00 +0000

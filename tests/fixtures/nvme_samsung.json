@@ -1,0 +1,42 @@
+{
+  "json_format_version": [1, 0],
+  "smartctl": {
+    "version": [7, 4],
+    "argv": ["smartctl", "-a", "-T", "permissive", "--json=o", "/dev/nvme0n1"],
+    "exit_status": 0
+  },
+  "device": {
+    "name": "/dev/nvme0n1",
+    "info_name": "/dev/nvme0n1",
+    "type": "nvme",
+    "protocol": "NVMe"
+  },
+  "model_name": "Samsung SSD 990 PRO 1TB",
+  "serial_number": "S6Z1NJ0T123456",
+  "firmware_version": "4B2QJXD7",
+  "user_capacity": {"blocks": 1953525168, "bytes": 1000204886016},
+  "smart_support": {"available": true, "enabled": true},
+  "smart_status": {"passed": true},
+  "temperature": {"current": 38},
+  "power_on_time": {"hours": 500},
+  "power_cycle_count": 100,
+  "nvme_smart_health_information_log": {
+    "critical_warning": 0,
+    "temperature": 38,
+    "available_spare": 100,
+    "available_spare_threshold": 10,
+    "percentage_used": 4,
+    "data_units_read": 12345678,
+    "data_units_written": 23456789,
+    "host_reads": 3456789,
+    "host_writes": 4567890,
+    "controller_busy_time": 42,
+    "power_cycles": 100,
+    "power_on_hours": 500,
+    "unsafe_shutdowns": 7,
+    "media_errors": 0,
+    "num_err_log_entries": 2,
+    "warning_temp_time": 0,
+    "critical_comp_time": 0
+  }
+}

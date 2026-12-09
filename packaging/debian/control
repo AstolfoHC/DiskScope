@@ -1,0 +1,21 @@
+Source: diskscope
+Section: utils
+Priority: optional
+Maintainer: DiskScope contributors <diskscope@example.invalid>
+Build-Depends: debhelper-compat (= 13), cargo, rustc, libsqlite3-dev, pkg-config
+Standards-Version: 4.7.0
+Homepage: https://github.com/AstolfoHC/DiskScope
+Rules-Requires-Root: no
+
+Package: diskscope
+Architecture: any
+Depends: ${shlibs:Depends}, ${misc:Depends}
+Recommends: smartmontools, nvme-cli
+Description: terminal-first Linux disk health monitor
+ DiskScope reads SMART data from SATA, SAS, NVMe and USB disks through
+ smartmontools or nvme-cli, analyzes disk health with contextual rules,
+ keeps a SQLite history under the XDG data directory and raises alerts.
+ .
+ It provides both a scriptable CLI with JSON output and an interactive
+ terminal UI. The tool is strictly read-only with respect to disks and
+ never elevates privileges by itself.

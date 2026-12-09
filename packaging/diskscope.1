@@ -1,0 +1,173 @@
+.TH DISKSCOPE 1 "December 2026" "diskscope 0.1.0" "User Commands"
+.SH NAME
+diskscope \- terminal-first Linux disk health monitor
+.SH SYNOPSIS
+.B diskscope
+[\fIOPTIONS\fR]
+.br
+.B diskscope
+\fBhistory\fR [\fB\-\-device\fR \fIDEVICE\fR] [\fB\-\-limit\fR \fIN\fR] [\fB\-\-compare\fR]
+.br
+.B diskscope
+\fBalerts\fR [\fB\-\-device\fR \fIDEVICE\fR] [\fB\-\-limit\fR \fIN\fR]
+.br
+.B diskscope
+\fBconfig\fR [\fB\-\-path\fR] [\fB\-\-show\fR] [\fB\-\-init\fR [\fB\-\-force\fR]]
+.SH DESCRIPTION
+.B DiskScope
+is a read-only disk health monitor for Linux terminals, in the spirit of
+CrystalDiskInfo. It enumerates block devices through sysfs (optionally
+enriched by udev and \fBsmartctl \-\-scan\fR), reads SMART data with
+\fBsmartctl\fR or \fBnvme\fR, interprets it with contextual rules, stores
+measurements in SQLite and raises alerts on significant changes.
+.PP
+With no arguments and a terminal attached it opens the interactive TUI.
+When stdout is not a terminal it prints the hardware inventory.
+.PP
+DiskScope never writes to a disk, never formats, never changes firmware or
+device settings, and never elevates privileges by itself.
+.SH OPTIONS
+.TP
+.B \-\-json
+Emit machine-readable JSON (works with every mode and subcommand).
+.TP
+.B \-\-config \fIFILE\fR
+Use an explicit configuration file instead of the XDG default.
+.TP
+.B \-\-no\-color
+Disable ANSI colors. Colors are also disabled when stdout is not a terminal or
+when \fBNO_COLOR\fR is set.
+.TP
+.B \-\-list
+Fast hardware inventory without SMART access.
+.TP
+.B \-\-device \fIDEVICE\fR
+Inspect one device. \fIDEVICE\fR may be a node (\fI/dev/sda\fR), a kernel name
+(\fIsda\fR), a model name or a serial number.
+.TP
+.B \-\-smart
+Include the complete SMART attribute table (with \fB\-\-device\fR or
+\fB\-\-all\fR).
+.TP
+.B \-\-all
+Inspect every device with full SMART data.
+.TP
+.B \-\-temperature
+Show temperatures only.
+.TP
+.B \-\-health
+Show the health summary only.
+.TP
+.B \-\-watch [\fISECONDS\fR]
+Refresh continuously. Without a value, the configured interval is used.
+With \fB\-\-json\fR, one JSON object is printed per refresh (NDJSON).
+.TP
+.B \-\-version
+Print the version and exit.
+.SH SUBCOMMANDS
+.TP
+.B history
+List recorded devices, or show samples for one device. \fB\-\-compare\fR
+compares the two most recent samples. \fB\-\-limit\fR defaults to 20.
+.TP
+.B alerts
+Show persisted alerts, optionally filtered by device.
+.TP
+.B config
+Inspect the configuration: \fB\-\-path\fR prints the file path,
+\fB\-\-show\fR prints effective values as TOML, \fB\-\-init\fR writes the
+default file (refusing to overwrite unless \fB\-\-force\fR is given).
+.SH EXIT STATUS
+.TP
+.B 0
+Success; no disk reported a warning or critical condition.
+.TP
+.B 1
+Usage or runtime error (invalid configuration, unknown device, database
+error, ...).
+.TP
+.B 2
+At least one disk is in warning state.
+.TP
+.B 3
+At least one disk is in critical state.
+.SH CONFIGURATION
+The configuration file is
+\fI~/.config/diskscope/config.toml\fR (respecting \fBXDG_CONFIG_HOME\fR).
+Run \fBdiskscope config \-\-init\fR to create it with documented defaults.
+.PP
+.nf
+refresh_interval_secs = 5
+
+[thresholds]
+temperature_warning_c = 50
+temperature_critical_c = 60
+reallocated_warning = 1
+pending_warning = 1
+nvme_media_errors_warning = 1
+wear_warning_percent = 80
+wear_critical_percent = 95
+
+[history]
+enabled = true
+retention_days = 180
+min_interval_secs = 300
+
+[ui]
+color = true
+compact = false
+hide_unknown = false
+history_points = 90
+.fi
+.SH FILES
+.TP
+.I ~/.config/diskscope/config.toml
+Configuration (XDG_CONFIG_HOME).
+.TP
+.I ~/.local/share/diskscope/history.db
+SQLite measurement and alert history (XDG_DATA_HOME).
+.SH ENVIRONMENT
+.TP
+.B DISKSCOPE_CONFIG
+Override the configuration file path.
+.TP
+.B DISKSCOPE_DATA_DIR
+Override the history directory.
+.TP
+.B NO_COLOR
+Disable colors when set.
+.TP
+.B DISKSCOPE_SYSFS_ROOT
+Advanced/testing: alternate sysfs mount (default \fI/sys\fR).
+.TP
+.B DISKSCOPE_DEV_ROOT
+Advanced/testing: alternate device directory (default \fI/dev\fR).
+.SH EXAMPLES
+.nf
+diskscope                      # TUI (or inventory when piped)
+diskscope --list               # hardware inventory
+diskscope --health             # health summary, exit 2/3 on problems
+diskscope --device /dev/sda --smart
+diskscope --all --json | jq .
+diskscope --watch --health
+diskscope history --device /dev/sda --compare
+.nf
+.SH SMART NOTES
+SATA attributes are interpreted by their standardized IDs but keep the
+vendor-provided name and raw value. A single non-zero counter is reported as
+a warning, never as a failed disk: critical status comes from the drive's own
+SMART verdict, NVMe critical warnings, correlated media indicators or
+configured hard thresholds. Absent attributes are displayed as \fBn/a\fR,
+never as zero.
+.SH SECURITY
+DiskScope is strictly read-only: it only issues informational SMART commands.
+SMART access is often restricted to root. DiskScope does not call
+\fBsudo\fR. If access is denied, run it with sudo, grant the required
+capabilities (for example \fBcap_dac_read_search,cap_sys_rawio\fR), add your
+user to the \fIdisk\fR group, or install a udev rule granting read access.
+The history database is written to the user's XDG data directory only.
+.SH SEE ALSO
+.BR smartctl (8),
+.BR nvme (1),
+.BR lsblk (8),
+.BR udevadm (8)
