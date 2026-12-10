@@ -22,6 +22,8 @@ src/
     sata.rs          smartctl JSON -> SATA model
     nvme.rs          smartctl / nvme-cli JSON -> NVMe model
   health.rs          attribute interpretation, contextual findings
+  wear.rs            centralized SSD wear interpretation (lifetime remaining,
+                     wear consumed, NVMe percentage used, unknown)
   alerts.rs          threshold + delta rules, alert engine
   history.rs         SQLite persistence (XDG data dir), pruning, diffs
   cli/

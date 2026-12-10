@@ -395,11 +395,13 @@ fn overview_lines(entry: &DiskEntry, app: &App) -> Vec<Line<'static>> {
         display_opt(s.offline_uncorrectable()),
     ));
     lines.push(kv_line("UDMA CRC", display_opt(s.udma_crc_errors())));
-    if let Some(wear) = s.nvme_percentage_used() {
-        lines.push(kv_line("NVMe wear", format!("{wear}% used")));
-    } else if let Some(life) = s.ssd_life_left() {
-        lines.push(kv_line("SSD life left", format!("{life}%")));
+    let wear = &entry.health.wear;
+    if let Some(used) = wear.percentage_used {
+        lines.push(kv_line("NVMe Percentage Used", format!("{used}%")));
     }
+    lines.push(kv_line("SSD Lifetime Remaining", wear.lifetime_label()));
+    lines.push(kv_line("SSD Wear Consumed", wear.wear_label()));
+    lines.push(kv_line("Wear Source", wear.source.label().to_string()));
     if let Some(spare) = s.nvme_available_spare() {
         lines.push(kv_line("Available spare", format!("{spare}%")));
     }
@@ -640,8 +642,8 @@ fn render_history_tab(frame: &mut Frame, area: Rect, app: &App) {
     let mut lines: Vec<Line> = Vec::new();
     lines.push(Line::from(Span::styled(
         format!(
-            "{:<19} {:>6} {:>5} {:>8} {:>8} {:>6}",
-            "TIMESTAMP", "HEALTH", "TEMP", "REALLOC", "PENDING", "WEAR"
+            "{:<19} {:>6} {:>5} {:>8} {:>8} {:>6} {:>6}",
+            "TIMESTAMP", "HEALTH", "TEMP", "REALLOC", "PENDING", "WEAR", "LIFE"
         ),
         bold(),
     )));
@@ -657,13 +659,14 @@ fn render_history_tab(frame: &mut Frame, area: Rect, app: &App) {
     }
     for sample in &entry.samples {
         lines.push(Line::from(format!(
-            "{:<19} {:>6} {:>5} {:>8} {:>8} {:>6}",
+            "{:<19} {:>6} {:>5} {:>8} {:>8} {:>6} {:>6}",
             format_timestamp(sample.ts),
             sample.health.marker(),
             display_opt(sample.temperature_c),
             display_opt(sample.reallocated_sectors),
             display_opt(sample.pending_sectors),
-            display_opt(sample.nvme_percentage_used),
+            display_opt(sample.effective_wear_consumed()),
+            display_opt(sample.effective_lifetime_remaining()),
         )));
     }
     frame.render_widget(
@@ -836,6 +839,43 @@ mod tests {
         let text = buffer_text(&app, 120, 40);
         assert!(text.contains("Temperature history"));
         assert!(text.contains("TIMESTAMP"));
+    }
+
+    #[test]
+    fn crucial_wear_is_rendered_as_lifetime_and_consumed() {
+        let mut app = app_with_entries();
+        {
+            let entry = &mut app.entries[0];
+            entry.device.model = Some("CT240BX500SSD1".into());
+            entry.smart.model_name = Some("CT240BX500SSD1".into());
+            entry.smart.attributes = vec![crate::smart::SmartAttribute {
+                id: 202,
+                name: "Percent_Lifetime_Remain".into(),
+                kind: crate::smart::AttributeKind::PercentLifetimeRemain,
+                value: Some(98),
+                worst: Some(98),
+                threshold: Some(1),
+                raw_value: Some(2),
+                raw_string: Some("2".into()),
+                prefailure: false,
+                failing: false,
+            }];
+            entry.health.wear = crate::wear::WearAssessment::from_smart(&entry.smart);
+        }
+        let text = buffer_text(&app, 120, 40);
+        assert!(text.contains("SSD Lifetime Remaining"), "{text}");
+        assert!(text.contains("98%"), "{text}");
+        assert!(text.contains("SSD Wear Consumed"), "{text}");
+        assert!(text.contains("2%"), "{text}");
+        assert!(!text.contains("CRIT"), "no false critical: {text}");
+    }
+
+    #[test]
+    fn unknown_wear_is_rendered_na_not_zero() {
+        let app = app_with_entries();
+        let text = buffer_text(&app, 120, 40);
+        assert!(text.contains("SSD Lifetime Remaining"), "{text}");
+        assert!(text.contains("N/A"), "{text}");
     }
 
     #[test]

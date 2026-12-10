@@ -30,6 +30,9 @@ Dépôt : <https://github.com/AstolfoHC/DiskScope>
   `udev` et `smartctl --scan` lorsqu'ils sont disponibles.
 - Lecture SMART SATA/ATA, NVMe (smartctl ou nvme-cli en repli), et compteurs
   SCSI/SAS de base.
+- Interprétation d'usure SSD centralisée et prudente : durée de vie restante,
+  usure consommée, `Percentage Used` NVMe et « inconnu » sont distingués ; un
+  compteur d'effacements de blocs n'est jamais converti en pourcentage d'usure.
 - Analyse de santé contextualisée : un seul attribut non nul produit un
   avertissement, jamais un verdict de disque mort.
 - TUI interactive (ratatui) : tableau de bord, fiche détaillée, attributs,

@@ -94,6 +94,25 @@ mv ~/.config/diskscope/config.toml ~/.config/diskscope/config.toml.bak
 diskscope config --init
 ```
 
+## Usure SSD affichée N/A ou incohérente
+
+DiskScope n'affiche un pourcentage d'usure que lorsque la sémantique de
+l'attribut est documentée pour le fabricant :
+
+- Crucial/Micron : ID 202 `Percent_Lifetime_Remain` (VALUE = durée de vie
+  restante) ;
+- Samsung : ID 231 `SSD_Life_Left` (VALUE = durée de vie restante) ;
+- Intel : ID 233 `Media_Wearout_Indicator` ;
+- NVMe : champ officiel `Percentage Used`.
+
+Pour tout autre modèle, l'affichage est `N/A` : c'est volontaire. L'ID 173
+(`Ave_Block-Erase_Count`) est un compteur d'effacements, jamais un pourcentage
+d'usure. Les valeurs brutes restent visibles dans l'onglet Attributs.
+
+Si votre disque est un SSD d'un autre fabricant et que vous disposez de la
+documentation constructeur de l'attribut, ouvrez une issue avec le modèle, la
+liste SMART complète et la source de la documentation.
+
 ## Base d'historique corrompue
 
 Sauvegarder puis recréer :

@@ -13,7 +13,7 @@ use serde::Serialize;
 use std::path::{Path, PathBuf};
 use thiserror::Error;
 
-const SCHEMA_VERSION: i64 = 1;
+const SCHEMA_VERSION: i64 = 2;
 
 const SCHEMA: &str = r#"
 CREATE TABLE IF NOT EXISTS devices (
@@ -41,7 +41,9 @@ CREATE TABLE IF NOT EXISTS samples (
     nvme_percentage_used INTEGER,
     nvme_available_spare INTEGER,
     nvme_media_errors    INTEGER,
-    snapshot_json        TEXT
+    snapshot_json        TEXT,
+    wear_consumed        INTEGER,
+    lifetime_remaining   INTEGER
 );
 CREATE INDEX IF NOT EXISTS idx_samples_device_ts ON samples(device_key, ts);
 CREATE TABLE IF NOT EXISTS alerts (
@@ -86,11 +88,29 @@ pub struct Sample {
     pub nvme_percentage_used: Option<u8>,
     pub nvme_available_spare: Option<u8>,
     pub nvme_media_errors: Option<u64>,
+    /// Documented wear consumed percentage (schema v2).
+    pub wear_consumed: Option<u8>,
+    /// Documented lifetime remaining percentage (schema v2).
+    pub lifetime_remaining: Option<u8>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub snapshot_json: Option<String>,
 }
 
 impl Sample {
+    /// Wear consumed, falling back to the legacy NVMe column for rows written
+    /// by schema v1.
+    pub fn effective_wear_consumed(&self) -> Option<u8> {
+        self.wear_consumed.or(self.nvme_percentage_used)
+    }
+
+    /// Lifetime remaining, derived only when a wear figure is known.
+    pub fn effective_lifetime_remaining(&self) -> Option<u8> {
+        self.lifetime_remaining.or_else(|| {
+            self.effective_wear_consumed()
+                .map(|w| 100u8.saturating_sub(w))
+        })
+    }
+
     pub fn metrics(&self) -> Metrics {
         Metrics {
             health: self.health,
@@ -99,7 +119,8 @@ impl Sample {
             pending_sectors: self.pending_sectors,
             offline_uncorrectable: self.offline_uncorrectable,
             udma_crc_errors: self.udma_crc_errors,
-            nvme_percentage_used: self.nvme_percentage_used,
+            wear_consumed: self.effective_wear_consumed(),
+            lifetime_remaining: self.effective_lifetime_remaining(),
             nvme_available_spare: self.nvme_available_spare,
             nvme_media_errors: self.nvme_media_errors,
             power_on_hours: self.power_on_hours,
@@ -187,12 +208,19 @@ fn sample_from_row(row: &Row<'_>) -> rusqlite::Result<Sample> {
             .map(|v| v.clamp(0, 255) as u8),
         nvme_media_errors: optional_u64(row, 14)?,
         snapshot_json: row.get(15)?,
+        wear_consumed: row
+            .get::<_, Option<i64>>(16)?
+            .map(|v| v.clamp(0, 255) as u8),
+        lifetime_remaining: row
+            .get::<_, Option<i64>>(17)?
+            .map(|v| v.clamp(0, 100) as u8),
     })
 }
 
 const SAMPLE_COLUMNS: &str = "id, device_key, ts, health, temperature_c, power_on_hours, \
     power_cycles, overall_passed, reallocated_sectors, pending_sectors, offline_uncorrectable, \
-    udma_crc_errors, nvme_percentage_used, nvme_available_spare, nvme_media_errors, snapshot_json";
+    udma_crc_errors, nvme_percentage_used, nvme_available_spare, nvme_media_errors, snapshot_json, \
+    wear_consumed, lifetime_remaining";
 
 impl History {
     /// Open (and initialize) the database at `path`.
@@ -223,14 +251,26 @@ impl History {
     fn init(conn: Connection) -> Result<Self, HistoryError> {
         conn.execute_batch("PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON;")?;
         let version: i64 = conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
-        if version == 0 {
-            conn.execute_batch(SCHEMA)?;
-            conn.pragma_update(None, "user_version", SCHEMA_VERSION)?;
-        } else if version > SCHEMA_VERSION {
-            return Err(HistoryError::SchemaTooNew {
-                found: version,
-                supported: SCHEMA_VERSION,
-            });
+        match version {
+            0 => {
+                conn.execute_batch(SCHEMA)?;
+                conn.pragma_update(None, "user_version", SCHEMA_VERSION)?;
+            }
+            1 => {
+                // v1 -> v2: documented wear figures (raw data preserved).
+                conn.execute_batch(
+                    "ALTER TABLE samples ADD COLUMN wear_consumed INTEGER;
+                     ALTER TABLE samples ADD COLUMN lifetime_remaining INTEGER;",
+                )?;
+                conn.pragma_update(None, "user_version", SCHEMA_VERSION)?;
+            }
+            v if v > SCHEMA_VERSION => {
+                return Err(HistoryError::SchemaTooNew {
+                    found: v,
+                    supported: SCHEMA_VERSION,
+                });
+            }
+            _ => {}
         }
         Ok(Self { conn })
     }
@@ -246,7 +286,7 @@ impl History {
         now: i64,
     ) -> Result<RecordOutcome, HistoryError> {
         let key = device.key();
-        let metrics = Metrics::from_smart(smart, health.status);
+        let metrics = Metrics::from_smart(smart, health);
         let tx = self.conn.transaction()?;
 
         tx.execute(
@@ -282,8 +322,9 @@ impl History {
             "INSERT INTO samples (device_key, ts, health, temperature_c, power_on_hours,
                 power_cycles, overall_passed, reallocated_sectors, pending_sectors,
                 offline_uncorrectable, udma_crc_errors, nvme_percentage_used,
-                nvme_available_spare, nvme_media_errors, snapshot_json)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)",
+                nvme_available_spare, nvme_media_errors, snapshot_json,
+                wear_consumed, lifetime_remaining)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)",
             params![
                 key,
                 now,
@@ -296,10 +337,12 @@ impl History {
                 metrics.pending_sectors.map(|v| v as i64),
                 metrics.offline_uncorrectable.map(|v| v as i64),
                 metrics.udma_crc_errors.map(|v| v as i64),
-                metrics.nvme_percentage_used.map(|v| v as i64),
+                smart.nvme_percentage_used().map(|v| v as i64),
                 metrics.nvme_available_spare.map(|v| v as i64),
                 metrics.nvme_media_errors.map(|v| v as i64),
                 snapshot,
+                metrics.wear_consumed.map(|v| v as i64),
+                metrics.lifetime_remaining.map(|v| v as i64),
             ],
         )?;
         let sample_id = tx.last_insert_rowid();
@@ -556,9 +599,15 @@ pub fn diff_samples(older: &Sample, newer: &Sample) -> Vec<Diff> {
         &mut out,
     );
     diff_opt(
-        "nvme_percentage_used",
-        older.nvme_percentage_used,
-        newer.nvme_percentage_used,
+        "wear_consumed",
+        older.effective_wear_consumed(),
+        newer.effective_wear_consumed(),
+        &mut out,
+    );
+    diff_opt(
+        "lifetime_remaining",
+        older.effective_lifetime_remaining(),
+        newer.effective_lifetime_remaining(),
         &mut out,
     );
     diff_opt(
@@ -760,5 +809,98 @@ mod tests {
         let mut h = History::open_in_memory().unwrap();
         record(&mut h, &smart_with(0, Some(30)), 0);
         assert_eq!(h.prune(0, 1_000_000).unwrap(), (0, 0));
+    }
+
+    const V1_SCHEMA: &str = r#"
+CREATE TABLE devices (
+    device_key TEXT PRIMARY KEY, vendor TEXT, model TEXT, serial TEXT, firmware TEXT,
+    first_seen INTEGER NOT NULL, last_seen INTEGER NOT NULL
+);
+CREATE TABLE samples (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    device_key TEXT NOT NULL, ts INTEGER NOT NULL, health TEXT NOT NULL,
+    temperature_c INTEGER, power_on_hours INTEGER, power_cycles INTEGER,
+    overall_passed INTEGER, reallocated_sectors INTEGER, pending_sectors INTEGER,
+    offline_uncorrectable INTEGER, udma_crc_errors INTEGER,
+    nvme_percentage_used INTEGER, nvme_available_spare INTEGER,
+    nvme_media_errors INTEGER, snapshot_json TEXT
+);
+CREATE TABLE alerts (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, device_key TEXT NOT NULL, ts INTEGER NOT NULL,
+    severity TEXT NOT NULL, code TEXT NOT NULL, message TEXT NOT NULL
+);
+PRAGMA user_version = 1;
+"#;
+
+    #[test]
+    fn migrates_v1_database_without_losing_rows() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("history.db");
+        {
+            let conn = Connection::open(&path).unwrap();
+            conn.execute_batch(V1_SCHEMA).unwrap();
+            conn.execute(
+                "INSERT INTO samples (device_key, ts, health, nvme_percentage_used)
+                 VALUES ('OLD', 10, 'good', 7)",
+                [],
+            )
+            .unwrap();
+        }
+        let h = History::open(&path).unwrap();
+        let samples = h.samples("OLD", 10).unwrap();
+        assert_eq!(samples.len(), 1);
+        // New columns are absent for old rows, but the legacy NVMe value is
+        // still usable and never turned into an invented lifetime.
+        assert_eq!(samples[0].wear_consumed, None);
+        assert_eq!(samples[0].lifetime_remaining, None);
+        assert_eq!(samples[0].effective_wear_consumed(), Some(7));
+        assert_eq!(samples[0].effective_lifetime_remaining(), Some(93));
+        let version: i64 = h
+            .conn
+            .pragma_query_value(None, "user_version", |r| r.get(0))
+            .unwrap();
+        assert_eq!(version, SCHEMA_VERSION);
+    }
+
+    #[test]
+    fn refuses_a_newer_schema() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("history.db");
+        {
+            let conn = Connection::open(&path).unwrap();
+            conn.execute_batch(V1_SCHEMA).unwrap();
+            conn.pragma_update(None, "user_version", 99).unwrap();
+        }
+        match History::open(&path) {
+            Err(HistoryError::SchemaTooNew { found, .. }) => assert_eq!(found, 99),
+            Err(other) => panic!("expected SchemaTooNew, got {other}"),
+            Ok(_) => panic!("expected SchemaTooNew, got a successful open"),
+        }
+    }
+
+    #[test]
+    fn documented_wear_is_recorded_separately_from_legacy_nvme_column() {
+        let mut h = History::open_in_memory().unwrap();
+        let mut smart = smart_with(0, Some(30));
+        smart.model_name = Some("CT240BX500SSD1".into());
+        smart.attributes.push(SmartAttribute {
+            id: 202,
+            name: "Percent_Lifetime_Remain".into(),
+            kind: AttributeKind::from_id(202),
+            value: Some(98),
+            worst: Some(98),
+            threshold: Some(1),
+            raw_value: Some(2),
+            raw_string: Some("2".into()),
+            prefailure: false,
+            failing: false,
+        });
+        let health = assess(&smart, &Thresholds::default());
+        h.record(&device(), &smart, &health, &Thresholds::default(), 500)
+            .unwrap();
+        let sample = h.latest("SERIAL1").unwrap().unwrap();
+        assert_eq!(sample.wear_consumed, Some(2));
+        assert_eq!(sample.lifetime_remaining, Some(98));
+        assert_eq!(sample.nvme_percentage_used, None);
     }
 }

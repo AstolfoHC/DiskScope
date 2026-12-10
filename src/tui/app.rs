@@ -541,6 +541,7 @@ pub(crate) mod tests {
                         message: "test finding".into(),
                     }]
                 },
+                wear: Default::default(),
             },
             alerts: Vec::new(),
             temperature_history: vec![(1, 30), (2, 32), (3, 35)],

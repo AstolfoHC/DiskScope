@@ -12,5 +12,6 @@ pub mod history;
 pub mod smart;
 pub mod tui;
 pub mod util;
+pub mod wear;
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

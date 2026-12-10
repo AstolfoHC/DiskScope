@@ -6,6 +6,7 @@
 
 use crate::config::Thresholds;
 use crate::smart::SmartData;
+use crate::wear::{WearAssessment, WearConfidence};
 use serde::Serialize;
 use std::fmt;
 
@@ -113,6 +114,8 @@ pub struct Finding {
 pub struct HealthAssessment {
     pub status: HealthStatus,
     pub findings: Vec<Finding>,
+    /// Wear interpretation kept separate from the disk's overall verdict.
+    pub wear: WearAssessment,
 }
 
 impl HealthAssessment {
@@ -157,7 +160,10 @@ fn opt_text<T: fmt::Display>(v: Option<T>, suffix: &str) -> String {
 
 /// Assess one device.
 pub fn assess(smart: &SmartData, limits: &Thresholds) -> HealthAssessment {
-    let mut a = HealthAssessment::default();
+    let mut a = HealthAssessment {
+        wear: WearAssessment::from_smart(smart),
+        ..HealthAssessment::default()
+    };
 
     if !smart.available {
         if smart.permission_denied {
@@ -335,11 +341,11 @@ pub fn assess(smart: &SmartData, limits: &Thresholds) -> HealthAssessment {
         );
     }
 
-    // SSD wear (SATA life left or NVMe percentage used).
-    if let Some(used) = smart.nvme_percentage_used() {
-        assess_wear(&mut a, used, limits);
-    } else if let Some(left) = smart.ssd_life_left() {
-        assess_wear(&mut a, 100u8.saturating_sub(left), limits);
+    // SSD wear: only from the centralized, documented interpreter. A raw
+    // attribute such as 173 (block erase count) is never treated as a percent.
+    if a.wear.confidence == WearConfidence::High {
+        let wear = a.wear.clone();
+        assess_wear(&mut a, &wear, limits);
     }
 
     // NVMe-specific.
@@ -411,20 +417,27 @@ pub fn assess(smart: &SmartData, limits: &Thresholds) -> HealthAssessment {
     a.finish()
 }
 
-fn assess_wear(a: &mut HealthAssessment, used_percent: u8, limits: &Thresholds) {
+fn assess_wear(a: &mut HealthAssessment, wear: &WearAssessment, limits: &Thresholds) {
+    let Some(used_percent) = wear.wear_consumed else {
+        return;
+    };
+    let lifetime = wear
+        .lifetime_remaining
+        .map(|l| format!("{l}% lifetime remaining"))
+        .unwrap_or_else(|| "lifetime remaining unknown".to_string());
     if used_percent >= limits.wear_critical_percent {
         a.push(
             Severity::Critical,
             "wear_critical",
             format!(
-                "SSD wear {used_percent}% used: endurance nearly exhausted, plan a replacement"
+                "SSD wear {used_percent}% consumed ({lifetime}): endurance nearly exhausted, plan a replacement"
             ),
         );
     } else if used_percent >= limits.wear_warning_percent {
         a.push(
             Severity::Warning,
             "wear_warning",
-            format!("SSD wear {used_percent}% used: monitor and plan replacement"),
+            format!("SSD wear {used_percent}% consumed ({lifetime}): monitor and plan replacement"),
         );
     }
 }
@@ -582,5 +595,56 @@ mod tests {
         let data = base();
         assert_eq!(data.reallocated_sectors(), None);
         assert_eq!(data.pending_sectors(), None);
+    }
+
+    fn wear_attr(id: u8, name: &str, value: u8, raw: u64) -> SmartAttribute {
+        SmartAttribute {
+            id,
+            name: name.into(),
+            kind: AttributeKind::from_id(id),
+            value: Some(value),
+            worst: Some(value),
+            threshold: Some(0),
+            raw_value: Some(raw),
+            raw_string: Some(raw.to_string()),
+            prefailure: false,
+            failing: false,
+        }
+    }
+
+    #[test]
+    fn crucial_percent_lifetime_remain_is_lifetime_not_wear() {
+        let mut data = base();
+        data.model_name = Some("CT240BX500SSD1".into());
+        data.attributes = vec![wear_attr(202, "Percent_Lifetime_Remain", 98, 2)];
+        let a = assess(&data, &Thresholds::default());
+        assert_eq!(a.wear.lifetime_remaining, Some(98));
+        assert_eq!(a.wear.wear_consumed, Some(2));
+        assert_eq!(a.status, HealthStatus::Good);
+        assert!(a.findings.is_empty());
+    }
+
+    #[test]
+    fn genuinely_low_lifetime_is_critical() {
+        let mut data = base();
+        data.model_name = Some("CT240BX500SSD1".into());
+        data.attributes = vec![wear_attr(202, "Percent_Lifetime_Remain", 2, 98)];
+        let a = assess(&data, &Thresholds::default());
+        assert_eq!(a.wear.lifetime_remaining, Some(2));
+        assert_eq!(a.wear.wear_consumed, Some(98));
+        assert_eq!(a.status, HealthStatus::Critical);
+        assert!(a.findings.iter().any(|f| f.code == "wear_critical"));
+    }
+
+    #[test]
+    fn block_erase_count_never_becomes_wear() {
+        let mut data = base();
+        data.model_name = Some("CT240BX500SSD1".into());
+        data.attributes = vec![wear_attr(173, "Ave_Block-Erase_Count", 29, 29)];
+        let a = assess(&data, &Thresholds::default());
+        assert_eq!(a.wear.wear_consumed, None);
+        assert_eq!(a.wear.lifetime_remaining, None);
+        assert_eq!(a.status, HealthStatus::Good);
+        assert!(!a.findings.iter().any(|f| f.code.starts_with("wear_")));
     }
 }

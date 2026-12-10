@@ -29,21 +29,62 @@ DiskScope ne réinvente pas les valeurs SMART : il lit ce que le disque et
 | 9 | Power-On Hours | Heures d'allumage | Affiché + durée lisible |
 | 10 | Spin Retry Count | Échecs de démarrage moteur | Avertissement possible si en échec |
 | 12 | Power Cycle Count | Nombre de cycles d'alimentation | Affiché |
-| 173/177 | Wear Leveling Count | Usure SSD (selon fabricant) | Sert au calcul de la vie restante |
-| 190/194 | Temperature | Température (°C) | Seuils configurable (50/60 °C par défaut) |
+| 173 | Ave_Block-Erase_Count | Compteur moyen d'effacements de blocs | **Jamais converti en pourcentage d'usure** ; conservé brut |
+| 177 | Wear Leveling Count | Compteur interne de répartition d'usure | Affiché brut, non converti en durée de vie |
+| 190/194 | Temperature | Température (°C) | Seuils configurables (50/60 °C par défaut) |
 | 192 | Power-Off Retract / Unsafe Shutdown | Arrêts non sûrs | Informatif |
 | 193 | Load Cycle Count | Cycles de tête (HDD) | Informatif |
 | 196 | Reallocated Event Count | Événements de réallocation | Contexte média |
 | 197 | Current Pending Sector Count | Secteurs instables en attente | Avertissement si > 0 |
 | 198 | Offline Uncorrectable | Secteurs illisibles hors ligne | Avertissement si > 0 |
 | 199 | UDMA CRC Error Count | Erreurs de transmission SATA | Avertissement orienté câble/connecteur |
-| 231 | SSD Life Left | Vie restante SSD | Affiché, usure |
-| 233 | Media Wearout Indicator | Usure média (Intel…) | Affiché, usure |
+| 202 | Percent_Lifetime_Remain | Durée de vie restante normalisée | Pour Crucial/Micron uniquement : VALUE = % restant (98 → 98 % restants, 2 % consommés) |
+| 231 | SSD Life Left | Vie restante SSD | Pour Samsung uniquement : VALUE = % restant |
+| 233 | Media Wearout Indicator | Indicateur d'usure média | Pour Intel uniquement : VALUE = indicateur restant (100 neuf, décroît) |
 | 241/242 | Total LBAs Written/Read | Volume écrit/lu | Informatif |
 
 Un attribut marqué `prefailure` par le constructeur et dont la valeur
 normalisée atteint le seuil, ou tout attribut avec `when_failed` renseigné,
 est signalé sérieusement par DiskScope (le disque lui-même le juge douteux).
+
+## Interprétation de l'usure SSD
+
+DiskScope distingue strictement quatre notions :
+
+| Notion | Sens | Origine |
+| --- | --- | --- |
+| `Lifetime Remaining` | Endurance restante (100 % = neuf) | Indicateur normalisé documenté, ou dérivé de `Percentage Used` |
+| `Wear Consumed` | Endurance consommée (0 % = neuf) | 100 − durée de vie restante, ou `Percentage Used` |
+| `Percentage Used` | Champ NVMe officiel d'endurance consommée | Journal NVMe `percentage_used` uniquement |
+| `Unknown` | Sémantique non vérifiée | Tout le reste |
+
+Règles appliquées :
+
+- l'ID 173 n'est **jamais** un pourcentage d'usure ;
+- l'ID 202 n'est interprété que pour Crucial/Micron ;
+- l'ID 231 n'est interprété que pour Samsung ;
+- l'ID 233 n'est interprété que pour Intel ;
+- pour NVMe, `Percentage Used` est la source officielle et la durée de vie
+  restante affichée est explicitement dérivée (100 − utilisé) ;
+- si le fabricant ou la sémantique n'est pas documenté, l'affichage est
+  `SSD Lifetime Remaining: N/A` et `SSD Wear Consumed: N/A`, sans alerte ;
+- aucun pourcentage n'est inventé à partir d'une valeur brute.
+
+L'affichage est toujours explicite :
+
+```
+SSD Lifetime Remaining: 98%
+SSD Wear Consumed: 2%
+Wear Source: Percent_Lifetime_Remain (ID 202)
+```
+
+et, quand l'interprétation est impossible :
+
+```
+SSD Lifetime Remaining: N/A
+SSD Wear Consumed: N/A
+Wear Source: Unknown
+```
 
 ## Champs NVMe
 

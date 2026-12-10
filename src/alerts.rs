@@ -2,7 +2,7 @@
 //! transition-based alerts (never a flood on every refresh).
 
 use crate::config::Thresholds;
-use crate::health::{HealthStatus, Severity};
+use crate::health::{HealthAssessment, HealthStatus, Severity};
 use crate::smart::SmartData;
 use serde::Serialize;
 
@@ -15,22 +15,24 @@ pub struct Metrics {
     pub pending_sectors: Option<u64>,
     pub offline_uncorrectable: Option<u64>,
     pub udma_crc_errors: Option<u64>,
-    pub nvme_percentage_used: Option<u8>,
+    pub wear_consumed: Option<u8>,
+    pub lifetime_remaining: Option<u8>,
     pub nvme_available_spare: Option<u8>,
     pub nvme_media_errors: Option<u64>,
     pub power_on_hours: Option<u64>,
 }
 
 impl Metrics {
-    pub fn from_smart(smart: &SmartData, health: HealthStatus) -> Self {
+    pub fn from_smart(smart: &SmartData, assessment: &HealthAssessment) -> Self {
         Self {
-            health,
+            health: assessment.status,
             temperature_c: smart.temperature_c,
             reallocated_sectors: smart.reallocated_sectors(),
             pending_sectors: smart.pending_sectors(),
             offline_uncorrectable: smart.offline_uncorrectable(),
             udma_crc_errors: smart.udma_crc_errors(),
-            nvme_percentage_used: smart.nvme_percentage_used(),
+            wear_consumed: assessment.wear.wear_consumed,
+            lifetime_remaining: assessment.wear.lifetime_remaining,
             nvme_available_spare: smart.nvme_available_spare(),
             nvme_media_errors: smart.nvme_media_errors(),
             power_on_hours: smart.power_on_hours,
@@ -207,15 +209,20 @@ pub fn evaluate(prev: Option<&Metrics>, cur: &Metrics, limits: &Thresholds) -> V
         " (data integrity)",
     );
 
-    // Wear threshold crossings (normal progression is not alerted).
-    if let Some(used) = cur.nvme_percentage_used {
-        let before = prev.and_then(|p| p.nvme_percentage_used).unwrap_or(0);
+    // Wear threshold crossings (normal progression is not alerted). Only a
+    // documented wear figure is used; unknown stays silent.
+    if let Some(used) = cur.wear_consumed {
+        let before = prev.and_then(|p| p.wear_consumed).unwrap_or(0);
+        let life = cur
+            .lifetime_remaining
+            .map(|l| format!(", {l}% lifetime remaining"))
+            .unwrap_or_default();
         if used >= limits.wear_critical_percent && before < limits.wear_critical_percent {
             alerts.push(Alert::new(
                 Severity::Critical,
                 "wear_critical",
                 format!(
-                    "SSD wear reached {used}% (critical threshold {})",
+                    "SSD wear reached {used}% consumed{life} (critical threshold {})",
                     limits.wear_critical_percent
                 ),
             ));
@@ -224,7 +231,7 @@ pub fn evaluate(prev: Option<&Metrics>, cur: &Metrics, limits: &Thresholds) -> V
                 Severity::Warning,
                 "wear_warning",
                 format!(
-                    "SSD wear reached {used}% (warning threshold {})",
+                    "SSD wear reached {used}% consumed{life} (warning threshold {})",
                     limits.wear_warning_percent
                 ),
             ));
@@ -289,7 +296,8 @@ mod tests {
             pending_sectors: Some(0),
             offline_uncorrectable: Some(0),
             udma_crc_errors: Some(0),
-            nvme_percentage_used: Some(2),
+            wear_consumed: Some(2),
+            lifetime_remaining: Some(98),
             nvme_available_spare: Some(100),
             nvme_media_errors: Some(0),
             power_on_hours: Some(1000),
@@ -360,9 +368,9 @@ mod tests {
     #[test]
     fn wear_threshold_crossing_alerts() {
         let mut prev = m();
-        prev.nvme_percentage_used = Some(79);
+        prev.wear_consumed = Some(79);
         let mut cur = m();
-        cur.nvme_percentage_used = Some(81);
+        cur.wear_consumed = Some(81);
         let alerts = evaluate(Some(&prev), &cur, &Thresholds::default());
         assert!(alerts.iter().any(|a| a.code == "wear_warning"));
     }

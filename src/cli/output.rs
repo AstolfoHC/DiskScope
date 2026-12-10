@@ -206,10 +206,10 @@ pub fn render_health(views: &[DeviceView], p: &Painter) -> String {
                 .map(|t| format!("{t}°C"))
                 .unwrap_or_else(|| "n/a".into());
             let wear = v
-                .smart
-                .nvme_percentage_used()
-                .map(|w| format!("{w}%"))
-                .or_else(|| v.smart.ssd_life_left().map(|l| format!("{}% left", l)))
+                .health
+                .wear
+                .wear_consumed
+                .map(|w| format!("{w}% used"))
                 .unwrap_or_else(|| "n/a".into());
             let issue = v
                 .health
@@ -444,7 +444,9 @@ fn render_scsi(smart: &SmartData) -> String {
     format!("  SCSI/SAS error counters\n{}", kv_lines(&pairs))
 }
 
-fn key_smart_summary(smart: &SmartData) -> Vec<(&'static str, String)> {
+fn key_smart_summary(view: &DeviceView) -> Vec<(&'static str, String)> {
+    let smart = &view.smart;
+    let wear = &view.health.wear;
     let mut out: Vec<(&'static str, String)> = Vec::new();
     if let Some(t) = smart.temperature_c {
         out.push(("Temperature", format!("{t} °C")));
@@ -475,11 +477,12 @@ fn key_smart_summary(smart: &SmartData) -> Vec<(&'static str, String)> {
     if let Some(v) = smart.udma_crc_errors() {
         out.push(("UDMA CRC errors", v.to_string()));
     }
-    if let Some(v) = smart.nvme_percentage_used() {
-        out.push(("NVMe wear", format!("{v}% used")));
-    } else if let Some(v) = smart.ssd_life_left() {
-        out.push(("SSD life left", format!("{v}%")));
+    if let Some(v) = wear.percentage_used {
+        out.push(("NVMe Percentage Used", format!("{v}%")));
     }
+    out.push(("SSD Lifetime Remaining", wear.lifetime_label()));
+    out.push(("SSD Wear Consumed", wear.wear_label()));
+    out.push(("Wear Source", wear.source.label().to_string()));
     if let Some(v) = smart.error_log_entries {
         out.push(("Error log entries", v.to_string()));
     }
@@ -544,7 +547,7 @@ pub fn render_detail(v: &DeviceView, full_smart: bool, p: &Painter) -> String {
         ));
     }
 
-    let summary = key_smart_summary(s);
+    let summary = key_smart_summary(v);
     if !summary.is_empty() {
         out.push_str("\n  SMART summary\n");
         out.push_str(&kv_lines(&summary));
@@ -690,7 +693,8 @@ pub fn render_history_samples(samples: &[Sample]) -> String {
                 opt(s.reallocated_sectors),
                 opt(s.pending_sectors),
                 opt(s.offline_uncorrectable),
-                opt(s.nvme_percentage_used),
+                opt(s.effective_wear_consumed()),
+                opt(s.effective_lifetime_remaining()),
                 opt(s.nvme_available_spare),
                 opt(s.nvme_media_errors),
             ]
@@ -704,7 +708,8 @@ pub fn render_history_samples(samples: &[Sample]) -> String {
             "REALLOC",
             "PENDING",
             "UNC",
-            "WEAR",
+            "WEAR%",
+            "LIFE%",
             "SPARE",
             "MEDIA",
         ],

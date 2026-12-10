@@ -122,6 +122,7 @@ case "$dev" in
 esac
 if [ -n "$FAKE_WARNING" ] && [ "$dev" = "/dev/sda" ]; then file="$FIXTURES/sata_warning.json"; fi
 if [ -n "$FAKE_FAILING" ] && [ "$dev" = "/dev/sda" ]; then file="$FIXTURES/sata_failing.json"; fi
+if [ -n "$FAKE_CRUCIAL" ] && [ "$dev" = "/dev/sda" ]; then file="$FIXTURES/sata_ssd_crucial_bx500.json"; fi
 if [ -n "$FAKE_NVME_CRITICAL" ] && [ "$dev" = "/dev/nvme0n1" ]; then file="$FIXTURES/nvme_critical.json"; fi
 cat "$file"
 "#

@@ -37,6 +37,8 @@ pub enum AttributeKind {
     Temperature,
     UdmaCrcErrors,
     WearLeveling,
+    BlockEraseCount,
+    PercentLifetimeRemain,
     SsdLifeLeft,
     MediaWearout,
     LoadCycles,
@@ -49,9 +51,9 @@ pub enum AttributeKind {
 impl AttributeKind {
     /// Map the standardized SMART attribute ID to a semantic role.
     ///
-    /// Vendors reuse IDs differently, so IDs 231/233 are interpreted as wear
-    /// indicators only when their names look like wear attributes; the caller
-    /// keeps the raw name for display.
+    /// Vendors reuse IDs differently. This mapping is for display only:
+    /// wear interpretation is centralized in [`crate::wear`] and never
+    /// derives endurance from attribute 173.
     pub fn from_id(id: u8) -> Self {
         match id {
             1 => AttributeKind::RawReadErrors,
@@ -60,12 +62,14 @@ impl AttributeKind {
             9 => AttributeKind::PowerOnHours,
             12 => AttributeKind::PowerCycles,
             190 | 194 => AttributeKind::Temperature,
-            173 | 177 => AttributeKind::WearLeveling,
+            173 => AttributeKind::BlockEraseCount,
+            177 => AttributeKind::WearLeveling,
             192 => AttributeKind::UnsafeShutdowns,
             193 => AttributeKind::LoadCycles,
             197 => AttributeKind::PendingSectors,
             198 => AttributeKind::OfflineUncorrectable,
             199 => AttributeKind::UdmaCrcErrors,
+            202 => AttributeKind::PercentLifetimeRemain,
             231 => AttributeKind::SsdLifeLeft,
             233 => AttributeKind::MediaWearout,
             241 => AttributeKind::TotalLbaWritten,
@@ -85,9 +89,11 @@ impl AttributeKind {
             AttributeKind::PowerCycles => "Power cycles",
             AttributeKind::Temperature => "Temperature",
             AttributeKind::UdmaCrcErrors => "UDMA CRC errors",
-            AttributeKind::WearLeveling => "Wear leveling",
+            AttributeKind::WearLeveling => "Wear leveling count",
+            AttributeKind::BlockEraseCount => "Average block erase count",
+            AttributeKind::PercentLifetimeRemain => "Percent lifetime remaining",
             AttributeKind::SsdLifeLeft => "SSD life left",
-            AttributeKind::MediaWearout => "Media wearout",
+            AttributeKind::MediaWearout => "Media wearout indicator",
             AttributeKind::LoadCycles => "Load cycles",
             AttributeKind::UnsafeShutdowns => "Unsafe shutdowns",
             AttributeKind::TotalLbaWritten => "LBAs written",
@@ -249,24 +255,6 @@ impl SmartData {
 
     pub fn udma_crc_errors(&self) -> Option<u64> {
         self.attribute_raw(AttributeKind::UdmaCrcErrors)
-    }
-
-    /// Remaining SSD life percentage derived from wear attributes when the
-    /// drive exposes one.
-    pub fn ssd_life_left(&self) -> Option<u8> {
-        if let Some(a) = self.attribute(AttributeKind::SsdLifeLeft) {
-            if let Some(v) = a.value {
-                return Some(v);
-            }
-        }
-        if let Some(a) = self.attribute(AttributeKind::MediaWearout) {
-            // Intel reports 100 - wear as normalized value.
-            if let Some(v) = a.value {
-                return Some(100u8.saturating_sub(v));
-            }
-        }
-        let wear = self.attribute(AttributeKind::WearLeveling)?.value?;
-        Some(100u8.saturating_sub(wear))
     }
 
     pub fn nvme_percentage_used(&self) -> Option<u8> {

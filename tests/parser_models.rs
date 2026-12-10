@@ -5,6 +5,7 @@ use diskscope::config::Thresholds;
 use diskscope::device::{DeviceInfo, DiskType, Interface};
 use diskscope::health::{self, HealthStatus};
 use diskscope::smart::{CommandOutput, CommandRunner, SmartData, SmartReader};
+use diskscope::wear::{WearAssessment, WearSource};
 use std::path::{Path, PathBuf};
 
 struct FixtureRunner {
@@ -77,7 +78,9 @@ fn samsung_sata_ssd_parses_everything_relevant() {
     assert_eq!(smart.reallocated_sectors(), Some(0));
     assert_eq!(smart.pending_sectors(), Some(0));
     assert_eq!(smart.udma_crc_errors(), Some(0));
-    assert_eq!(smart.ssd_life_left(), Some(92));
+    let wear = diskscope::wear::WearAssessment::from_smart(&smart);
+    assert_eq!(wear.lifetime_remaining, Some(92));
+    assert_eq!(wear.wear_consumed, Some(8));
     assert_eq!(smart.overall_passed, Some(true));
     assert_eq!(smart.error_log_entries, Some(3));
     assert_eq!(smart.attributes.len(), 12);
@@ -98,6 +101,23 @@ fn seagate_sata_hdd_parses() {
         smart.self_test_failures, None,
         "no self-test log -> unknown, not zero"
     );
+}
+
+#[test]
+fn crucial_bx500_percent_lifetime_is_lifetime_not_wear() {
+    let smart = read_fixture("sata_ssd_crucial_bx500.json", Interface::Sata, "sda");
+    let wear = WearAssessment::from_smart(&smart);
+    assert_eq!(wear.lifetime_remaining, Some(98));
+    assert_eq!(wear.wear_consumed, Some(2));
+    assert_eq!(wear.percentage_used, None);
+    assert_eq!(wear.source, WearSource::PercentLifetimeRemain);
+    // ID 173 (raw 29, normalized 2) must never become a wear percentage.
+    assert_ne!(wear.wear_consumed, Some(29));
+    assert_ne!(wear.wear_consumed, Some(98));
+
+    let assessment = health::assess(&smart, &Thresholds::default());
+    assert_eq!(assessment.status, HealthStatus::Good);
+    assert!(assessment.findings.is_empty(), "{:?}", assessment.findings);
 }
 
 #[test]

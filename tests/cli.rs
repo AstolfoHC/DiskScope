@@ -309,6 +309,38 @@ fn config_subcommand_lifecycle() {
 }
 
 #[test]
+fn crucial_wear_is_explicit_and_not_false_critical() {
+    let env = TestEnv::new();
+    let out = env
+        .command()
+        .env("FAKE_CRUCIAL", "1")
+        .args(["--device", "/dev/sda", "--smart"])
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+    let text = stdout_string(&out);
+    assert!(text.contains("SSD Lifetime Remaining"), "{text}");
+    assert!(text.contains("98%"), "{text}");
+    assert!(text.contains("SSD Wear Consumed"), "{text}");
+    assert!(text.contains("2%"), "{text}");
+    assert!(!text.contains("CRIT"), "no false critical alert: {text}");
+    assert!(!text.contains("98% used"), "{text}");
+
+    let out = env
+        .command()
+        .env("FAKE_CRUCIAL", "1")
+        .args(["--device", "/dev/sda", "--json"])
+        .output()
+        .unwrap();
+    let json = parse_json(&stdout_string(&out));
+    let wear = &json["devices"][0]["health"]["wear"];
+    assert_eq!(wear["lifetime_remaining"], 98);
+    assert_eq!(wear["wear_consumed"], 2);
+    assert_eq!(wear["percentage_used"], Value::Null);
+    assert_eq!(json["devices"][0]["health"]["status"], "good");
+}
+
+#[test]
 fn version_flag_works() {
     let env = TestEnv::new();
     let out = env.run(&["--version"]);
