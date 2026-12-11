@@ -138,6 +138,39 @@ Options utiles :
 
 Voir [docs/INSTALL.md](docs/INSTALL.md) pour le détail. En bref :
 
+### Mettre à jour
+
+```bash
+cd DiskScope && ./packaging/update.sh
+```
+
+Le script fait un `git pull --ff-only`, **désinstalle l'ancienne version**
+(sans supprimer la configuration ni l'historique) puis **réinstalle**. Options :
+`--prefix DIR`, `--no-deps`, `--no-pull`, `--clean`, `--yes`, `--dry-run`.
+
+### Nettoyage après installation
+
+```bash
+./packaging/quick-install.sh --clean    # supprime target/ après installation
+# ou
+./packaging/update.sh --clean
+```
+
+Si vous n'avez plus besoin des sources, le répertoire cloné peut être supprimé
+manuellement (vérifiez son contenu d'abord ; `update.sh` ne fonctionnera plus
+sans un nouveau clone) :
+
+```bash
+rm -rf /chemin/vers/DiskScope
+```
+
+Pour supprimer aussi la configuration et l'historique lors d'une
+désinstallation :
+
+```bash
+packaging/uninstall.sh --purge
+```
+
 ### Arch Linux
 
 ```bash

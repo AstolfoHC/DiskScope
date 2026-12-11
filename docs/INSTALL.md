@@ -121,6 +121,28 @@ sudo packaging/uninstall.sh               # binaire + man + doc
 sudo packaging/uninstall.sh --purge       # + configuration + historique
 ```
 
+## Mise à jour (désinstallation + réinstallation)
+
+```bash
+cd DiskScope && ./packaging/update.sh
+```
+
+`update.sh` exécute `git pull --ff-only`, désinstalle l'ancienne version sans
+toucher à la configuration ni à l'historique, puis réinstalle via
+`quick-install.sh`. Options : `--prefix DIR`, `--no-deps`, `--no-pull`,
+`--clean`, `--yes`, `--dry-run`.
+
+## Nettoyage
+
+```bash
+./packaging/quick-install.sh --clean   # ou update.sh --clean
+```
+
+Supprime `target/` après l'installation (binaires de compilation). Le
+répertoire cloné peut ensuite être supprimé à la main si `update.sh` n'est
+plus nécessaire. `packaging/uninstall.sh --purge` supprime en plus la
+configuration et l'historique.
+
 Sans `--purge`, la configuration et l'historique sont conservés. Les
 emplacements sont :
 

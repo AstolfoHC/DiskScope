@@ -10,6 +10,7 @@ PREFIX=/usr/local
 ASSUME_YES=0
 DRY_RUN=0
 WITH_DEPS=1
+CLEAN=0
 
 usage() {
     cat <<'EOF'
@@ -17,6 +18,7 @@ Usage: packaging/quick-install.sh [OPTIONS]
 
   --prefix DIR    installation prefix (default: /usr/local)
   --no-deps       do not install distribution packages
+  --clean         remove build artifacts (target/) after installation
   --dry-run       print every command without executing it
   -y, --yes       do not ask for confirmation
   -h, --help      show this help
@@ -39,6 +41,10 @@ while [ $# -gt 0 ]; do
             ;;
         --no-deps)
             WITH_DEPS=0
+            shift
+            ;;
+        --clean)
+            CLEAN=1
             shift
             ;;
         --dry-run)
@@ -236,6 +242,11 @@ if [ "$needs_root" -eq 1 ]; then
     fi
 else
     run packaging/install.sh --prefix "$PREFIX" --no-build
+fi
+
+if [ "$CLEAN" -eq 1 ]; then
+    say "Cleaning build artifacts (cargo clean)..."
+    run cargo clean
 fi
 
 if [ "$DRY_RUN" -eq 1 ]; then
