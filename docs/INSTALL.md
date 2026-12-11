@@ -16,6 +16,8 @@ exactes, demande confirmation, compile et installe. Options :
 ./packaging/quick-install.sh --dry-run    # simulation complète
 ./packaging/quick-install.sh --yes        # non interactif
 ./packaging/quick-install.sh --no-deps    # ne touche pas aux paquets système
+./packaging/quick-install.sh --clean      # supprime target/ après installation
+./packaging/quick-install.sh --remove-source  # supprime le clone après installation
 ./packaging/quick-install.sh --prefix "$HOME/.local"
 ```
 
@@ -138,9 +140,16 @@ toucher à la configuration ni à l'historique, puis réinstalle via
 ./packaging/quick-install.sh --clean   # ou update.sh --clean
 ```
 
-Supprime `target/` après l'installation (binaires de compilation). Le
-répertoire cloné peut ensuite être supprimé à la main si `update.sh` n'est
-plus nécessaire. `packaging/uninstall.sh --purge` supprime en plus la
+Supprime `target/` après l'installation (binaires de compilation).
+
+```bash
+./packaging/quick-install.sh --remove-source
+```
+
+Supprime carrément le répertoire cloné après installation. Le script refuse un
+répertoire qui ne ressemble pas au projet ou qui contient des modifications Git
+non commitées. Après suppression, un nouveau clone sera nécessaire pour les
+mises à jour. `packaging/uninstall.sh --purge` supprime en plus la
 configuration et l'historique.
 
 Sans `--purge`, la configuration et l'historique sont conservés. Les

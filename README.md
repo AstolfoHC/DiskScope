@@ -200,6 +200,7 @@ Il n'exécute rien sans l'avoir affiché. Options utiles :
 ./packaging/quick-install.sh --yes                      # sans confirmation
 ./packaging/quick-install.sh --no-deps                  # dépendances déjà présentes
 ./packaging/quick-install.sh --clean                    # supprime target/ après installation
+./packaging/quick-install.sh --remove-source            # supprime le clone après installation
 ./packaging/quick-install.sh --prefix "$HOME/.local"    # installation sans root
 ```
 
@@ -294,24 +295,33 @@ Options : `--prefix DIR`, `--no-deps`, `--no-pull`, `--clean`, `--yes`,
 
 ### Supprimer les artefacts de compilation
 
+`--clean` exécute `cargo clean` après l'installation : le binaire installé
+reste en place, mais `target/` (souvent plusieurs Go) est supprimé.
+
 ```bash
 ./packaging/quick-install.sh --clean   # ou ./packaging/update.sh --clean
 ```
 
-`--clean` exécute `cargo clean` après l'installation : le binaire installé
-reste en place, mais `target/` (souvent plusieurs Go) est supprimé.
-
 ### Supprimer le répertoire cloné
 
-Une fois DiskScope installé, le clone Git n'est plus nécessaire à l'exécution.
-Si vous n'avez plus besoin de `update.sh`, vous pouvez le supprimer :
+`--clean` ne supprime **pas** le clone Git. Pour cela, utilisez
+`--remove-source` :
+
+```bash
+git clone https://github.com/AstolfoHC/DiskScope.git && cd DiskScope
+./packaging/quick-install.sh --remove-source
+```
+
+Le script refuse de supprimer un répertoire qui ne ressemble pas au projet ou
+qui contient des modifications Git non commitées. Après suppression, les
+mises à jour nécessiteront un nouveau `git clone`.
+
+Si DiskScope est déjà installé, une suppression manuelle reste possible :
 
 ```bash
 # vérifiez le chemin et son contenu avant toute suppression
 rm -rf /chemin/vers/DiskScope
 ```
-
-Attention : sans ce répertoire, les mises à jour demanderont un nouveau clone.
 
 ### Supprimer les données utilisateur
 

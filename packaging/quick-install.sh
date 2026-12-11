@@ -11,6 +11,7 @@ ASSUME_YES=0
 DRY_RUN=0
 WITH_DEPS=1
 CLEAN=0
+REMOVE_SOURCE=0
 
 usage() {
     cat <<'EOF'
@@ -19,6 +20,8 @@ Usage: packaging/quick-install.sh [OPTIONS]
   --prefix DIR    installation prefix (default: /usr/local)
   --no-deps       do not install distribution packages
   --clean         remove build artifacts (target/) after installation
+  --remove-source remove the cloned source directory after installation
+                  (a new clone will be required for updates)
   --dry-run       print every command without executing it
   -y, --yes       do not ask for confirmation
   -h, --help      show this help
@@ -47,6 +50,10 @@ while [ $# -gt 0 ]; do
             CLEAN=1
             shift
             ;;
+        --remove-source)
+            REMOVE_SOURCE=1
+            shift
+            ;;
         --dry-run)
             DRY_RUN=1
             shift
@@ -69,6 +76,26 @@ done
 
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 cd "$ROOT"
+
+if [ "$REMOVE_SOURCE" -eq 1 ]; then
+    case "$ROOT" in
+        ""|"/")
+            echo "quick-install.sh: refusing to remove '$ROOT'" >&2
+            exit 1
+            ;;
+    esac
+    if [ ! -f "$ROOT/Cargo.toml" ]; then
+        echo "quick-install.sh: '$ROOT' does not look like the DiskScope checkout; refusing to remove it" >&2
+        exit 1
+    fi
+    if [ -d "$ROOT/.git" ]; then
+        dirty=$(git -C "$ROOT" status --porcelain 2>/dev/null || true)
+        if [ -n "$dirty" ]; then
+            echo "quick-install.sh: uncommitted changes in $ROOT; commit/stash them or remove the directory manually" >&2
+            exit 1
+        fi
+    fi
+fi
 
 if [ "$(id -u)" -eq 0 ]; then
     SUDO=""
@@ -143,6 +170,10 @@ elif [ ! -f /usr/include/sqlite3.h ] && [ ! -f /usr/local/include/sqlite3.h ]; t
 fi
 need_smart=0
 command -v smartctl >/dev/null 2>&1 || need_smart=1
+
+if [ "$REMOVE_SOURCE" -eq 1 ]; then
+    confirm "Remove the source checkout $ROOT after installation?"
+fi
 
 if [ "$WITH_DEPS" -eq 1 ] && { [ "$need_build" -eq 1 ] || [ "$need_smart" -eq 1 ]; }; then
     if pm=$(detect_pm); then
@@ -244,13 +275,21 @@ else
     run packaging/install.sh --prefix "$PREFIX" --no-build
 fi
 
-if [ "$CLEAN" -eq 1 ]; then
+if [ "$CLEAN" -eq 1 ] && [ "$REMOVE_SOURCE" -eq 0 ]; then
     say "Cleaning build artifacts (cargo clean)..."
     run cargo clean
 fi
 
 if [ "$DRY_RUN" -eq 1 ]; then
+    if [ "$REMOVE_SOURCE" -eq 1 ]; then
+        printf '+ rm -rf -- %s\n' "$ROOT"
+    fi
     say "Dry run complete: nothing was changed."
 else
     say "Done. Try: diskscope --list"
+    if [ "$REMOVE_SOURCE" -eq 1 ]; then
+        say "Removing source checkout in the background: $ROOT"
+        cd /
+        ( sleep 2; rm -rf -- "$ROOT" ) >/dev/null 2>&1 &
+    fi
 fi
