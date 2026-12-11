@@ -80,6 +80,45 @@ impl Default for HistoryConfig {
     }
 }
 
+/// Visual theme of the TUI.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum ThemeName {
+    #[default]
+    Default,
+    Aoi,
+    Sakura,
+    Midnight,
+}
+
+impl ThemeName {
+    pub const ALL: [ThemeName; 4] = [
+        ThemeName::Default,
+        ThemeName::Aoi,
+        ThemeName::Sakura,
+        ThemeName::Midnight,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            ThemeName::Default => "default",
+            ThemeName::Aoi => "aoi",
+            ThemeName::Sakura => "sakura",
+            ThemeName::Midnight => "midnight",
+        }
+    }
+
+    pub fn next(self) -> Self {
+        let idx = Self::ALL.iter().position(|t| *t == self).unwrap_or(0);
+        Self::ALL[(idx + 1) % Self::ALL.len()]
+    }
+
+    pub fn previous(self) -> Self {
+        let idx = Self::ALL.iter().position(|t| *t == self).unwrap_or(0);
+        Self::ALL[(idx + Self::ALL.len() - 1) % Self::ALL.len()]
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct UiConfig {
@@ -90,6 +129,12 @@ pub struct UiConfig {
     pub hide_unknown: bool,
     /// Number of history points drawn in the TUI sparkline.
     pub history_points: usize,
+    /// Color theme of the TUI.
+    pub theme: ThemeName,
+    /// Paint the theme background behind the whole interface.
+    pub background: bool,
+    /// Optional ASCII-art file shown by the mascot overlay (`m`).
+    pub mascot_file: Option<PathBuf>,
 }
 
 impl Default for UiConfig {
@@ -99,6 +144,9 @@ impl Default for UiConfig {
             compact: false,
             hide_unknown: false,
             history_points: 90,
+            theme: ThemeName::Default,
+            background: true,
+            mascot_file: None,
         }
     }
 }
@@ -277,6 +325,28 @@ mod tests {
     fn rejects_invalid_toml() {
         let err = Config::from_toml("this is not toml [", Path::new("test.toml")).unwrap_err();
         assert!(matches!(err, ConfigError::Parse { .. }));
+    }
+
+    #[test]
+    fn rejects_unknown_theme() {
+        let err =
+            Config::from_toml("[ui]\ntheme = \"vaporwave\"\n", Path::new("test.toml")).unwrap_err();
+        assert!(err.to_string().contains("unknown variant"), "{err}");
+    }
+
+    #[test]
+    fn parses_theme_and_mascot_file() {
+        let cfg = Config::from_toml(
+            "[ui]\ntheme = \"aoi\"\nmascot_file = \"/tmp/aoi.txt\"\n",
+            Path::new("test.toml"),
+        )
+        .unwrap();
+        assert_eq!(cfg.ui.theme, ThemeName::Aoi);
+        assert_eq!(cfg.ui.mascot_file, Some(PathBuf::from("/tmp/aoi.txt")));
+        assert_eq!(ThemeName::Aoi.next(), ThemeName::Sakura);
+        assert_eq!(ThemeName::Aoi.previous(), ThemeName::Default);
+        assert_eq!(ThemeName::Midnight.next(), ThemeName::Default);
+        assert_eq!(ThemeName::Default.previous(), ThemeName::Midnight);
     }
 
     #[test]

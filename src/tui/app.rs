@@ -2,7 +2,7 @@
 //! Rendering lives in `ui.rs`; no SMART parsing happens here.
 
 use crate::alerts::Alert;
-use crate::config::Config;
+use crate::config::{Config, ThemeName};
 use crate::device::{detect_devices, DetectOptions, DeviceInfo};
 use crate::health::{self, HealthAssessment, HealthStatus};
 use crate::history::{History, Sample, StoredAlert};
@@ -13,20 +13,24 @@ use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use std::io::Write;
 use std::time::{Duration, Instant};
 
+use super::theme::theme_for;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DetailTab {
     Overview,
     Attributes,
     History,
     Alerts,
+    Appearance,
 }
 
 impl DetailTab {
-    pub const ALL: [DetailTab; 4] = [
+    pub const ALL: [DetailTab; 5] = [
         DetailTab::Overview,
         DetailTab::Attributes,
         DetailTab::History,
         DetailTab::Alerts,
+        DetailTab::Appearance,
     ];
 
     pub fn index(self) -> usize {
@@ -35,6 +39,7 @@ impl DetailTab {
             DetailTab::Attributes => 1,
             DetailTab::History => 2,
             DetailTab::Alerts => 3,
+            DetailTab::Appearance => 4,
         }
     }
 
@@ -44,6 +49,7 @@ impl DetailTab {
             DetailTab::Attributes => "Attributes",
             DetailTab::History => "History",
             DetailTab::Alerts => "Alerts",
+            DetailTab::Appearance => "Theme",
         }
     }
 }
@@ -100,6 +106,10 @@ pub struct App {
     pub status: Option<String>,
     pub should_quit: bool,
     pub help_visible: bool,
+    pub mascot_visible: bool,
+    pub theme: ThemeName,
+    pub background_enabled: bool,
+    pub custom_mascot: Option<Vec<String>>,
     pub detail_scroll: u16,
     pub history: Option<History>,
 }
@@ -107,7 +117,9 @@ pub struct App {
 impl App {
     pub fn new(config: Config) -> Self {
         let interval = Duration::from_secs(config.refresh_interval_secs.max(1));
-        Self {
+        let theme = config.ui.theme;
+        let background_enabled = config.ui.background;
+        let mut app = Self {
             config,
             entries: Vec::new(),
             selected: 0,
@@ -122,8 +134,46 @@ impl App {
             status: None,
             should_quit: false,
             help_visible: false,
+            mascot_visible: false,
+            theme,
+            background_enabled,
+            custom_mascot: None,
             detail_scroll: 0,
             history: None,
+        };
+        app.load_custom_mascot();
+        app
+    }
+
+    fn load_custom_mascot(&mut self) {
+        let Some(path) = self.config.ui.mascot_file.clone() else {
+            return;
+        };
+        match std::fs::read_to_string(&path) {
+            Ok(text) => {
+                let lines: Vec<String> = text.lines().map(|l| l.trim_end().to_string()).collect();
+                if lines.iter().all(|l| l.trim().is_empty()) {
+                    self.status = Some(format!("Mascot file {} is empty", path.display()));
+                } else {
+                    self.custom_mascot = Some(lines);
+                }
+            }
+            Err(e) => {
+                self.status = Some(format!("Cannot read mascot file {}: {e}", path.display()));
+            }
+        }
+    }
+
+    /// ASCII art for the mascot overlay: user file when configured, otherwise
+    /// the active theme's built-in art.
+    pub fn mascot_art(&self) -> Vec<String> {
+        match &self.custom_mascot {
+            Some(lines) => lines.clone(),
+            None => theme_for(self.theme)
+                .mascot
+                .iter()
+                .map(|l| l.to_string())
+                .collect(),
         }
     }
 
@@ -334,6 +384,15 @@ impl App {
             }
             return;
         }
+        if self.mascot_visible {
+            if matches!(
+                key.code,
+                KeyCode::Esc | KeyCode::Char('m') | KeyCode::Char('q')
+            ) {
+                self.mascot_visible = false;
+            }
+            return;
+        }
         if self.search_active {
             match key.code {
                 KeyCode::Enter => self.search_active = false,
@@ -370,6 +429,26 @@ impl App {
                 }
             }
             KeyCode::Char('?') | KeyCode::F(1) => self.help_visible = true,
+            KeyCode::Char('m') => self.mascot_visible = true,
+            KeyCode::Char('t') => {
+                self.theme = self.theme.next();
+                self.status = Some(format!("Theme: {}", self.theme.label()));
+            }
+            KeyCode::Char('T') => {
+                self.theme = self.theme.previous();
+                self.status = Some(format!("Theme: {}", self.theme.label()));
+            }
+            KeyCode::Char('b') => {
+                self.background_enabled = !self.background_enabled;
+                self.status = Some(format!(
+                    "Themed background {}",
+                    if self.background_enabled {
+                        "enabled"
+                    } else {
+                        "disabled"
+                    }
+                ));
+            }
             KeyCode::Up | KeyCode::Char('k') => self.move_selection(-1),
             KeyCode::Down | KeyCode::Char('j') => self.move_selection(1),
             KeyCode::Char('g') => {
@@ -410,6 +489,7 @@ impl App {
             KeyCode::Char('2') => self.select_tab(DetailTab::Attributes),
             KeyCode::Char('3') => self.select_tab(DetailTab::History),
             KeyCode::Char('4') => self.select_tab(DetailTab::Alerts),
+            KeyCode::Char('5') => self.select_tab(DetailTab::Appearance),
             KeyCode::PageDown => self.detail_scroll = self.detail_scroll.saturating_add(10),
             KeyCode::PageUp => self.detail_scroll = self.detail_scroll.saturating_sub(10),
             KeyCode::Home => self.detail_scroll = 0,
@@ -627,6 +707,10 @@ pub(crate) mod tests {
         assert_eq!(app.tab, DetailTab::Alerts);
         app.handle_key(key(KeyCode::BackTab));
         assert_eq!(app.tab, DetailTab::History);
+        app.handle_key(key(KeyCode::Char('5')));
+        assert_eq!(app.tab, DetailTab::Appearance);
+        app.handle_key(key(KeyCode::Tab));
+        assert_eq!(app.tab, DetailTab::Overview, "5 tabs wrap around");
     }
 
     #[test]
@@ -666,6 +750,42 @@ pub(crate) mod tests {
         app.handle_key(key(KeyCode::Char('a')));
         assert!(!app.auto_refresh);
         assert_eq!(app.poll_timeout(), Duration::from_secs(3600));
+    }
+
+    #[test]
+    fn mascot_overlay_and_theme_cycle_keys() {
+        let mut app = app_with(vec![]);
+        assert_eq!(app.theme, ThemeName::Default);
+        assert!(app.background_enabled);
+        app.handle_key(key(KeyCode::Char('t')));
+        assert_eq!(app.theme, ThemeName::Aoi);
+        app.handle_key(key(KeyCode::Char('b')));
+        assert!(!app.background_enabled);
+        app.handle_key(key(KeyCode::Char('b')));
+        assert!(app.background_enabled);
+        app.handle_key(key(KeyCode::Char('T')));
+        assert_eq!(app.theme, ThemeName::Default);
+        app.handle_key(key(KeyCode::Char('m')));
+        assert!(app.mascot_visible);
+        // Keys are swallowed while the mascot overlay is open.
+        app.handle_key(key(KeyCode::Char('t')));
+        assert_eq!(app.theme, ThemeName::Default);
+        app.handle_key(key(KeyCode::Char('m')));
+        assert!(!app.mascot_visible);
+    }
+
+    #[test]
+    fn custom_mascot_file_is_loaded() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("mascot.txt");
+        std::fs::write(&path, "CUSTOM\nART\n").unwrap();
+        let mut config = Config::default();
+        config.ui.mascot_file = Some(path);
+        let app = App::new(config);
+        assert_eq!(
+            app.mascot_art(),
+            vec!["CUSTOM".to_string(), "ART".to_string()]
+        );
     }
 
     #[test]

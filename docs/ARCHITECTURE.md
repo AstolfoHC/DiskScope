@@ -32,6 +32,7 @@ src/
   tui/
     mod.rs           terminal lifecycle
     app.rs           TUI state machine, key handling
+    theme.rs         color themes and ASCII mascots
     ui.rs            ratatui rendering
 tests/               end-to-end CLI tests with fake sysfs/smartctl
 packaging/           PKGBUILD, Debian packaging, install/uninstall scripts

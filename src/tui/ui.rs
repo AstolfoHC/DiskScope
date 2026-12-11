@@ -1,10 +1,11 @@
 //! ratatui rendering. Pure view code: reads `App`, never mutates it.
 
 use super::app::{App, DetailTab, DiskEntry};
+use super::theme::{theme_for, Theme};
 use crate::health::{HealthStatus, Severity};
 use crate::util::{format_hours, format_timestamp, truncate};
 use ratatui::{
-    layout::{Constraint, Flex, Layout, Rect},
+    layout::{Alignment, Constraint, Flex, Layout, Rect},
     style::{Color, Modifier, Style},
     text::{Line, Span, Text},
     widgets::{
@@ -21,8 +22,20 @@ fn dim() -> Style {
     Style::default().fg(Color::DarkGray)
 }
 
-fn cyan() -> Style {
-    Style::default().fg(Color::Cyan)
+fn accent_style(theme: &Theme, color: bool) -> Style {
+    if color {
+        Style::default().fg(theme.accent)
+    } else {
+        bold()
+    }
+}
+
+fn border_style(theme: &Theme, color: bool) -> Style {
+    if color {
+        Style::default().fg(theme.border)
+    } else {
+        Style::default()
+    }
 }
 
 fn status_style(status: HealthStatus, color: bool) -> Style {
@@ -83,6 +96,17 @@ fn kv_line(key: &str, value: impl Into<String>) -> Line<'static> {
 
 pub fn draw(frame: &mut Frame, app: &App) {
     let area = frame.area();
+    let theme = theme_for(app.theme);
+    let color = app.config.ui.color;
+
+    // Themed background (kept behind every widget).
+    if color && app.background_enabled && theme.background != Color::Reset {
+        frame.render_widget(
+            Block::default().style(Style::default().fg(theme.foreground).bg(theme.background)),
+            area,
+        );
+    }
+
     let chunks = Layout::vertical([
         Constraint::Length(1),
         Constraint::Min(3),
@@ -94,13 +118,16 @@ pub fn draw(frame: &mut Frame, app: &App) {
     render_main(frame, chunks[1], app);
     render_footer(frame, chunks[2], app);
 
-    if app.help_visible {
+    if app.mascot_visible {
+        render_mascot(frame, area, app);
+    } else if app.help_visible {
         render_help(frame, area, app);
     }
 }
 
 fn render_header(frame: &mut Frame, area: Rect, app: &App) {
     let color = app.config.ui.color;
+    let theme = theme_for(app.theme);
     let mut warn = 0;
     let mut critical = 0;
     for entry in &app.entries {
@@ -114,10 +141,13 @@ fn render_header(frame: &mut Frame, area: Rect, app: &App) {
         Span::styled(
             " DiskScope ",
             Style::default()
-                .fg(if color { Color::Cyan } else { Color::Reset })
+                .fg(if color { theme.accent } else { Color::Reset })
                 .add_modifier(Modifier::BOLD),
         ),
-        Span::styled(format!("v{}", crate::VERSION), dim()),
+        Span::styled(
+            format!("v{} · {}", crate::VERSION, app.theme.label()),
+            dim(),
+        ),
         Span::raw("  "),
         Span::styled(format!("{} disk(s)", app.entries.len()), bold()),
     ];
@@ -167,6 +197,8 @@ fn render_main(frame: &mut Frame, area: Rect, app: &App) {
 }
 
 fn render_disk_list(frame: &mut Frame, area: Rect, app: &App) {
+    let color = app.config.ui.color;
+    let theme = theme_for(app.theme);
     let visible = app.visible_entries();
     let title = format!(
         " Disks {}/{} · filter: {} ",
@@ -176,7 +208,7 @@ fn render_disk_list(frame: &mut Frame, area: Rect, app: &App) {
     );
     let block = Block::default()
         .borders(Borders::ALL)
-        .border_style(dim())
+        .border_style(border_style(&theme, color))
         .title(title);
     if visible.is_empty() {
         let message = if app.entries.is_empty() {
@@ -187,7 +219,6 @@ fn render_disk_list(frame: &mut Frame, area: Rect, app: &App) {
         frame.render_widget(Paragraph::new(message).style(dim()).block(block), area);
         return;
     }
-    let color = app.config.ui.color;
     let narrow = area.width < 68;
     let rows: Vec<Row> = visible
         .iter()
@@ -247,13 +278,15 @@ fn render_disk_list(frame: &mut Frame, area: Rect, app: &App) {
 }
 
 fn render_details(frame: &mut Frame, area: Rect, app: &App) {
+    let color = app.config.ui.color;
+    let theme = theme_for(app.theme);
     let title = match app.selected_entry() {
         Some(e) => format!(" {} ", e.device.path.display()),
         None => " Details ".to_string(),
     };
     let block = Block::default()
         .borders(Borders::ALL)
-        .border_style(dim())
+        .border_style(border_style(&theme, color))
         .title(title);
     let inner = block.inner(area);
     frame.render_widget(block, area);
@@ -262,7 +295,7 @@ fn render_details(frame: &mut Frame, area: Rect, app: &App) {
     }
     let chunks = Layout::vertical([Constraint::Length(1), Constraint::Min(0)]).split(inner);
     render_tabs(frame, chunks[0], app);
-    if app.selected_entry().is_none() {
+    if app.selected_entry().is_none() && app.tab != DetailTab::Appearance {
         frame.render_widget(Paragraph::new("No disk selected.").style(dim()), chunks[1]);
         return;
     }
@@ -293,17 +326,19 @@ fn render_details(frame: &mut Frame, area: Rect, app: &App) {
                 chunks[1],
             );
         }
+        DetailTab::Appearance => render_appearance_tab(frame, chunks[1], app),
     }
 }
 
 fn render_tabs(frame: &mut Frame, area: Rect, app: &App) {
+    let theme = theme_for(app.theme);
     let titles: Vec<Line> = DetailTab::ALL
         .iter()
         .map(|t| Line::from(format!("{} {}", t.index() + 1, t.title())))
         .collect();
     let highlight = if app.config.ui.color {
         Style::default()
-            .fg(Color::Cyan)
+            .fg(theme.accent)
             .add_modifier(Modifier::BOLD)
     } else {
         Style::default().add_modifier(Modifier::BOLD | Modifier::UNDERLINED)
@@ -605,6 +640,7 @@ fn attribute_lines(entry: &DiskEntry, width: u16, app: &App) -> Vec<Line<'static
 
 fn render_history_tab(frame: &mut Frame, area: Rect, app: &App) {
     let entry = app.selected_entry().unwrap();
+    let theme = theme_for(app.theme);
     let chunks = Layout::vertical([Constraint::Length(6), Constraint::Min(0)]).split(area);
     let temps: Vec<u64> = entry
         .temperature_history
@@ -621,18 +657,14 @@ fn render_history_tab(frame: &mut Frame, area: Rect, app: &App) {
                 " Temperature history · {} points · min {min}°C · max {max}°C ",
                 temps.len()
             ),
-            if app.config.ui.color {
-                cyan()
-            } else {
-                Style::default()
-            },
+            accent_style(&theme, app.config.ui.color),
         )
     };
     let spark = Sparkline::default()
         .block(
             Block::default()
                 .borders(Borders::TOP)
-                .border_style(dim())
+                .border_style(border_style(&theme, app.config.ui.color))
                 .title(title),
         )
         .data(temps)
@@ -675,6 +707,61 @@ fn render_history_tab(frame: &mut Frame, area: Rect, app: &App) {
     );
 }
 
+fn render_appearance_tab(frame: &mut Frame, area: Rect, app: &App) {
+    let theme = theme_for(app.theme);
+    let color = app.config.ui.color;
+    let accent = accent_style(&theme, color);
+    let mut lines: Vec<Line> = vec![
+        Line::from(Span::styled("Appearance", bold())),
+        Line::from(""),
+        Line::from(vec![
+            Span::styled("Current theme: ", dim()),
+            Span::styled(app.theme.label(), accent.add_modifier(Modifier::BOLD)),
+        ]),
+        Line::from(vec![
+            Span::styled("Background:    ", dim()),
+            Span::styled(if app.background_enabled { "on" } else { "off" }, bold()),
+        ]),
+        Line::from(""),
+        Line::from(Span::styled("t / T   next / previous theme", accent)),
+        Line::from(Span::styled("b       toggle the themed background", accent)),
+        Line::from(Span::styled("m       mascot overlay", accent)),
+        Line::from(""),
+        Line::from(Span::styled("Themes", bold())),
+    ];
+    for name in crate::config::ThemeName::ALL {
+        let t = theme_for(name);
+        let current = name == app.theme;
+        let marker = if current { "▶ " } else { "  " };
+        let mut spans = vec![
+            Span::styled(marker, accent),
+            Span::styled(
+                format!("{:<9}", name.label()),
+                if current { bold() } else { Style::default() },
+            ),
+        ];
+        if color {
+            spans.push(Span::styled("██", Style::default().fg(t.accent)));
+            spans.push(Span::styled("██", Style::default().fg(t.accent_alt)));
+            if t.background != Color::Reset {
+                spans.push(Span::styled("██", Style::default().fg(t.background)));
+            }
+        }
+        lines.push(Line::from(spans));
+    }
+    lines.push(Line::from(""));
+    lines.push(Line::from(Span::styled(
+        "Health colors stay green/yellow/red regardless of theme.",
+        dim(),
+    )));
+    frame.render_widget(
+        Paragraph::new(Text::from(lines))
+            .scroll((app.detail_scroll, 0))
+            .wrap(Wrap { trim: false }),
+        area,
+    );
+}
+
 fn alert_lines(entry: &DiskEntry, app: &App) -> Vec<Line<'static>> {
     let color = app.config.ui.color;
     let mut lines: Vec<Line> = Vec::new();
@@ -699,15 +786,22 @@ fn alert_lines(entry: &DiskEntry, app: &App) -> Vec<Line<'static>> {
 }
 
 fn render_help(frame: &mut Frame, area: Rect, app: &App) {
+    let theme = theme_for(app.theme);
     let rect = centered_rect(72, 72, area);
     frame.render_widget(Clear, rect);
     let keys = [
         ("q / Ctrl+C", "quit"),
         ("? / F1", "toggle this help"),
+        ("m", "toggle the mascot overlay"),
+        ("t / T", "next / previous color theme"),
+        ("b", "toggle the themed background"),
         ("↑ ↓ / k j", "select a disk"),
         ("g / G", "first / last disk"),
         ("Tab / ← →", "cycle detail tabs"),
-        ("1 2 3 4", "overview / attributes / history / alerts"),
+        (
+            "1 2 3 4 5",
+            "overview / attributes / history / alerts / theme",
+        ),
         ("/", "search (Enter apply, Esc clear)"),
         ("f", "cycle filter: all / problems / good"),
         ("r", "refresh now"),
@@ -716,11 +810,12 @@ fn render_help(frame: &mut Frame, area: Rect, app: &App) {
         ("PgUp / PgDn", "scroll the detail pane"),
         ("y", "copy selected summary (OSC 52)"),
     ];
+    let key_style = accent_style(&theme, app.config.ui.color);
     let mut lines: Vec<Line> = keys
         .iter()
         .map(|(key, action)| {
             Line::from(vec![
-                Span::styled(format!("{:<14}", key), cyan()),
+                Span::styled(format!("{:<14}", key), key_style),
                 Span::raw(*action),
             ])
         })
@@ -738,17 +833,68 @@ fn render_help(frame: &mut Frame, area: Rect, app: &App) {
         .block(
             Block::default()
                 .borders(Borders::ALL)
-                .border_style(cyan())
+                .border_style(Style::default().fg(theme.accent))
                 .title(" Help · ? or Esc to close "),
         )
         .wrap(Wrap { trim: false });
     frame.render_widget(paragraph, rect);
-    let _ = app;
+}
+
+fn mascot_quip(app: &App) -> &'static str {
+    if app
+        .entries
+        .iter()
+        .any(|e| e.health.status == HealthStatus::Critical)
+    {
+        "A disk needs attention... backup first!"
+    } else if app
+        .entries
+        .iter()
+        .any(|e| e.health.status == HealthStatus::Warning)
+    {
+        "Something looks unstable. Check the warnings."
+    } else if app.entries.is_empty() {
+        "No disks? Where are we?!"
+    } else {
+        "All disks look healthy ✧"
+    }
+}
+
+fn render_mascot(frame: &mut Frame, area: Rect, app: &App) {
+    let theme = theme_for(app.theme);
+    let rect = centered_rect(76, 78, area);
+    frame.render_widget(Clear, rect);
+    let block = Block::default()
+        .borders(Borders::ALL)
+        .border_style(Style::default().fg(theme.accent))
+        .title(format!(" {} mascot · m/Esc to close ", app.theme.label()));
+    let inner = block.inner(rect);
+    frame.render_widget(block, rect);
+
+    let mut lines: Vec<Line> = app
+        .mascot_art()
+        .into_iter()
+        .map(|line| Line::from(Span::styled(line, Style::default().fg(theme.accent_alt))))
+        .collect();
+    lines.push(Line::from(""));
+    lines.push(Line::from(Span::styled(
+        mascot_quip(app),
+        Style::default()
+            .fg(theme.accent)
+            .add_modifier(Modifier::BOLD),
+    )));
+    lines.push(Line::from(Span::styled(
+        "custom art: ui.mascot_file",
+        dim(),
+    )));
+    let paragraph = Paragraph::new(Text::from(lines))
+        .alignment(Alignment::Center)
+        .wrap(Wrap { trim: true });
+    frame.render_widget(paragraph, inner);
 }
 
 fn render_footer(frame: &mut Frame, area: Rect, app: &App) {
-    let keys =
-        "q quit  ? help  r refresh  a auto  / search  f filter  Tab tabs  PgUp/PgDn scroll  y copy";
+    let keys = "q quit  ? help  m mascot  t theme  b bg  r refresh  a auto  / search  f filter  Tab tabs  PgUp/PgDn scroll  y copy";
     let text = if app.search_active {
         format!("Search: {}█   Enter apply · Esc cancel", app.search)
     } else if !app.search.is_empty() {
@@ -885,6 +1031,80 @@ mod tests {
         let text = buffer_text(&app, 120, 40);
         assert!(text.contains("toggle this help"));
         assert!(text.contains("read-only"));
+    }
+
+    #[test]
+    fn mascot_overlay_renders_art_and_quip() {
+        let mut app = app_with_entries();
+        app.mascot_visible = true;
+        let text = buffer_text(&app, 120, 40);
+        assert!(text.contains("mascot"), "{text}");
+        assert!(text.contains("Something looks unstable"), "{text}");
+    }
+
+    fn cells(app: &App) -> Vec<(String, Color, Color)> {
+        let backend = TestBackend::new(120, 40);
+        let mut terminal = Terminal::new(backend).unwrap();
+        terminal.draw(|f| draw(f, app)).unwrap();
+        terminal
+            .backend()
+            .buffer()
+            .content()
+            .iter()
+            .map(|c| (c.symbol().to_string(), c.fg, c.bg))
+            .collect()
+    }
+
+    #[test]
+    fn aoi_theme_applies_accent_and_background() {
+        let mut app = app_with_entries();
+        app.theme = crate::config::ThemeName::Aoi;
+        let theme = crate::tui::theme::theme_for(app.theme);
+        let cells = cells(&app);
+        assert!(cells.iter().any(|(_, fg, _)| *fg == theme.accent));
+        assert!(cells.iter().any(|(_, _, bg)| *bg == theme.background));
+    }
+
+    #[test]
+    fn no_color_mode_does_not_apply_theme_background() {
+        let mut app = app_with_entries();
+        app.theme = crate::config::ThemeName::Aoi;
+        app.config.ui.color = false;
+        let theme = crate::tui::theme::theme_for(app.theme);
+        let cells = cells(&app);
+        assert!(!cells.iter().any(|(_, _, bg)| *bg == theme.background));
+    }
+
+    #[test]
+    fn background_can_be_disabled_at_runtime() {
+        let mut app = app_with_entries();
+        app.theme = crate::config::ThemeName::Aoi;
+        app.background_enabled = false;
+        let theme = crate::tui::theme::theme_for(app.theme);
+        let cells = cells(&app);
+        assert!(!cells.iter().any(|(_, _, bg)| *bg == theme.background));
+    }
+
+    #[test]
+    fn appearance_tab_lists_themes_and_background_state() {
+        let mut app = app_with_entries();
+        app.tab = DetailTab::Appearance;
+        let text = buffer_text(&app, 120, 40);
+        assert!(text.contains("Current theme"), "{text}");
+        assert!(text.contains("Background"), "{text}");
+        assert!(text.contains("Themes"), "{text}");
+        for theme in crate::config::ThemeName::ALL {
+            assert!(text.contains(theme.label()), "missing {theme:?}: {text}");
+        }
+    }
+
+    #[test]
+    fn appearance_tab_works_without_any_disk() {
+        let mut app = App::new(Config::default());
+        app.tab = DetailTab::Appearance;
+        let text = buffer_text(&app, 120, 40);
+        assert!(text.contains("Current theme"), "{text}");
+        assert!(!text.contains("No disk selected"), "{text}");
     }
 
     #[test]

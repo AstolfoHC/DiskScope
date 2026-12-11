@@ -1,6 +1,7 @@
 //! Full-screen interactive TUI: terminal lifecycle and event loop.
 
 pub mod app;
+pub mod theme;
 pub mod ui;
 
 use crate::config::Config;

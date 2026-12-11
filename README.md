@@ -306,12 +306,36 @@ diskscope --health --json >/dev/null || echo "attention: code $?"
 | `PgUp` / `PgDn` | Défiler le panneau de détail |
 | `y` | Copier un résumé du disque (OSC 52, fonctionne en SSH) |
 | `?` / `F1` | Aide |
+| `m` | Afficher/masquer la mascotte du thème |
+| `t` / `T` | Thème suivant / précédent |
+| `b` | Activer/désactiver le fond coloré |
+| `5` | Panneau « Theme » (thèmes, fond, mascotte) |
 | `q` / `Ctrl+C` | Quitter |
 
 Couleurs : vert = OK, jaune = avertissement, rouge = critique, gris =
 indisponible. Chaque état est aussi écrit en toutes lettres (`OK`, `WARN`,
 `CRIT`, `N/A`) : l'interface reste lisible en terminal monochrome. Sur un
 terminal étroit ou bas, la liste et le détail s'empilent automatiquement.
+
+### Thèmes et mascotte
+
+- `t` / `T` changent de thème à la volée : `default`, `aoi`, `sakura`, `midnight`.
+- `b` active/désactive le fond coloré du thème.
+- `m` affiche la mascotte ASCII du thème (ou votre propre fichier ASCII).
+- `5` ouvre le panneau « Theme » dans le détail : thème courant, fond, liste
+  des thèmes et raccourcis.
+
+```toml
+[ui]
+theme = "aoi"
+background = true
+mascot_file = "/home/moi/mascotte.txt"   # optionnel
+```
+
+Les thèmes ne modifient que l'apparence (couleurs, fond, mascotte) ; les
+couleurs de santé vert/jaune/rouge restent sémantiques et les marqueurs texte
+restent affichés. Une image pixel en fond d'écran n'est pas portable dans une
+TUI : DiskScope affiche une mascotte ASCII, pas un PNG/JPEG.
 
 La TUI enregistre une mesure à chaque rafraîchissement dans l'historique
 (quand celui-ci est activé).
@@ -399,6 +423,9 @@ color = true
 compact = false
 hide_unknown = false
 history_points = 90
+theme = "default"
+background = true
+# mascot_file = "/home/moi/mascotte.txt"
 ```
 
 Créer le fichier par défaut : `diskscope config --init`.
