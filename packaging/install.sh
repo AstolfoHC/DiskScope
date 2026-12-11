@@ -6,13 +6,15 @@ set -eu
 PREFIX=/usr/local
 DESTDIR=
 CARGO=${CARGO:-cargo}
+NO_BUILD=0
 
 usage() {
     cat <<'EOF'
-Usage: packaging/install.sh [--prefix DIR] [--destdir DIR]
+Usage: packaging/install.sh [--prefix DIR] [--destdir DIR] [--no-build]
 
   --prefix DIR   installation prefix (default: /usr/local)
   --destdir DIR   staging directory for package builds
+  --no-build      install an already built target/release/diskscope
   -h, --help      show this help
 
 Environment:
@@ -36,6 +38,10 @@ while [ $# -gt 0 ]; do
             DESTDIR=$2
             shift 2
             ;;
+        --no-build)
+            NO_BUILD=1
+            shift
+            ;;
         -h|--help)
             usage
             exit 0
@@ -48,16 +54,27 @@ while [ $# -gt 0 ]; do
     esac
 done
 
-if ! command -v "$CARGO" >/dev/null 2>&1; then
-    echo "install.sh: cargo not found; install a Rust toolchain first" >&2
-    exit 1
+if [ "$NO_BUILD" -eq 0 ]; then
+    if ! command -v "$CARGO" >/dev/null 2>&1; then
+        echo "install.sh: cargo not found; install a Rust toolchain first" >&2
+        exit 1
+    fi
 fi
 
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 cd "$ROOT"
 
-echo "Building DiskScope (release)..."
-"$CARGO" build --release --locked
+if [ "$NO_BUILD" -eq 0 ]; then
+    echo "Building DiskScope (release)..."
+    "$CARGO" build --release --locked
+else
+    echo "Using prebuilt target/release/diskscope (--no-build)."
+fi
+
+if [ ! -x target/release/diskscope ]; then
+    echo "install.sh: target/release/diskscope is missing; build it first" >&2
+    exit 1
+fi
 
 BINDIR="$DESTDIR$PREFIX/bin"
 MANDIR="$DESTDIR$PREFIX/share/man/man1"

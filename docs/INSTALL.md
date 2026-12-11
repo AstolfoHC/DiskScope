@@ -3,6 +3,22 @@
 DiskScope est un binaire unique. Choisissez la méthode adaptée à votre
 distribution ; aucune n'impose Docker, Flatpak ou Snap.
 
+## Installation en une commande
+
+```bash
+git clone https://github.com/AstolfoHC/DiskScope.git && cd DiskScope && ./packaging/quick-install.sh
+```
+
+`quick-install.sh` détecte le gestionnaire de paquets, montre les commandes
+exactes, demande confirmation, compile et installe. Options :
+
+```bash
+./packaging/quick-install.sh --dry-run    # simulation complète
+./packaging/quick-install.sh --yes        # non interactif
+./packaging/quick-install.sh --no-deps    # ne touche pas aux paquets système
+./packaging/quick-install.sh --prefix "$HOME/.local"
+```
+
 ## Pré-requis de compilation
 
 | Distribution | Commande |

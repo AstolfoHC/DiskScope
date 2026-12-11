@@ -115,6 +115,27 @@ indisponibles.
 
 ## Installation
 
+### Installation en une commande (toutes distributions)
+
+```bash
+git clone https://github.com/AstolfoHC/DiskScope.git && cd DiskScope && ./packaging/quick-install.sh
+```
+
+Le script détecte le gestionnaire de paquets de la distribution
+(`pacman`, `apt`, `dnf`, `zypper`, `apk`, `emerge`), affiche les paquets
+nécessaires (Rust, en-têtes SQLite, pkg-config, compilateur, smartmontools),
+demande confirmation, compile puis installe DiskScope. Il n'exécute rien sans
+l'avoir affiché.
+
+Options utiles :
+
+```bash
+./packaging/quick-install.sh --dry-run                  # affiche sans exécuter
+./packaging/quick-install.sh --yes                      # sans confirmation
+./packaging/quick-install.sh --no-deps                  # dépendances déjà présentes
+./packaging/quick-install.sh --prefix "$HOME/.local"    # installation sans root
+```
+
 Voir [docs/INSTALL.md](docs/INSTALL.md) pour le détail. En bref :
 
 ### Arch Linux
